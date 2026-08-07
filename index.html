@@ -28,23 +28,40 @@
     <header class="hero">
       <div class="hero-row">
         <h1>Bokeh<span>Bokeh</span></h1>
+
+        <!-- Camera-style mode dial: a fixed icon at each of the four
+             rim positions, a red needle that turns to point at
+             whichever is active. Tap a rim icon to turn the dial
+             there — reuses the same setMode action the old tab row
+             called, so nothing downstream changed. -->
+        <div class="mode-dial" role="group" aria-label="Mode">
+          <svg class="mode-dial-face" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" class="dial-rim" />
+            <circle cx="50" cy="50" r="34" class="dial-face" />
+            <line x1="50" y1="7" x2="50" y2="15" class="dial-tick" />
+            <line x1="93" y1="50" x2="85" y2="50" class="dial-tick" />
+            <line x1="50" y1="93" x2="50" y2="85" class="dial-tick" />
+            <line x1="7" y1="50" x2="15" y2="50" class="dial-tick" />
+            <g class="dial-indicator" data-ref="dialIndicator">
+              <line x1="50" y1="50" x2="50" y2="19" class="dial-needle" />
+            </g>
+            <circle cx="50" cy="50" r="5.5" class="dial-hub" />
+          </svg>
+          <button type="button" class="dial-mark dial-mark-day" :class="{active: mode === 'day'}"
+            :aria-pressed="mode === 'day'" data-action="click" data-fn="setMode" data-value="day" aria-label="Daylight" title="Daylight">☀️</button>
+          <button type="button" class="dial-mark dial-mark-night" :class="{active: mode === 'night'}"
+            :aria-pressed="mode === 'night'" data-action="click" data-fn="setMode" data-value="night" aria-label="Night sky" title="Night sky">🌌</button>
+          <button type="button" class="dial-mark dial-mark-eclipse" :class="{active: mode === 'eclipse'}"
+            :aria-pressed="mode === 'eclipse'" data-action="click" data-fn="setMode" data-value="eclipse" aria-label="Eclipse" title="Eclipse">🌘</button>
+          <button type="button" class="dial-mark dial-mark-settings" :class="{active: mode === 'settings'}"
+            :aria-pressed="mode === 'settings'" data-action="click" data-fn="setMode" data-value="settings" aria-label="Settings" title="Settings">⚙️</button>
+        </div>
       </div>
       <p class="tag" data-if="mode === 'day'">the right settings for your light, instantly.</p>
       <p class="tag" data-if="mode === 'night'">tonight's sky, and how to shoot it.</p>
       <p class="tag" data-if="mode === 'eclipse'">the sun, half eaten — and what to bring.</p>
       <p class="tag" data-if="mode === 'settings'">your gear, your defaults.</p>
     </header>
-
-    <nav class="mode-tabs" aria-label="Mode">
-      <button type="button" class="mtab" :class="{active: mode === 'day'}"
-        :aria-pressed="mode === 'day'" data-action="click" data-fn="setMode" data-value="day">☀️ Daylight</button>
-      <button type="button" class="mtab" :class="{active: mode === 'night'}"
-        :aria-pressed="mode === 'night'" data-action="click" data-fn="setMode" data-value="night">🌌 Night sky</button>
-      <button type="button" class="mtab" :class="{active: mode === 'eclipse'}"
-        :aria-pressed="mode === 'eclipse'" data-action="click" data-fn="setMode" data-value="eclipse">🌘 Eclipse</button>
-      <button type="button" class="mtab" :class="{active: mode === 'settings'}"
-        :aria-pressed="mode === 'settings'" data-action="click" data-fn="setMode" data-value="settings">⚙️ Settings</button>
-    </nav>
 
     <!-- Location: compact pill; tap to edit -->
     <button type="button" class="loc-pill" data-if="place.name && !locEdit"

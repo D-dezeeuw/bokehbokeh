@@ -1603,6 +1603,23 @@ const paintMeterBar = () => {
 };
 watch(['meterBrightPct', 'meterWarmPct'], paintMeterBar);
 
+// The mode dial's needle: rim position per mode, but always turning the
+// shortest way round from wherever it currently sits — a naive "jump to
+// this mode's fixed angle" would have CSS interpolate the long way
+// through 270° switching e.g. Settings → Daylight (270° → 0°) instead
+// of the 90° turn it visually should be.
+const DIAL_ANGLE = { day: 0, night: 90, eclipse: 180, settings: 270 };
+let dialDeg = 0;
+const paintModeDial = () => {
+  const el = spektrum.refs.dialIndicator;
+  if (!el) return;
+  const target = DIAL_ANGLE[appState.mode] ?? 0;
+  const delta = (((target - dialDeg + 180) % 360 + 360) % 360) - 180;
+  dialDeg += delta;
+  el.style.transform = `rotate(${dialDeg}deg)`;
+};
+watch(['mode'], paintModeDial);
+
 // Shutter speed draws the preview's moving lights out into streaks —
 // the third leg of the exposure triangle next to blur (--bk) and grain.
 const paintStreak = () => {
@@ -1706,6 +1723,7 @@ paintDof();
 paintCore();
 paintEclipse();
 paintMeterBar();
+paintModeDial();
 syncEcTimer();
 // Persist layout choices whenever they change (also covers boot defaults).
 watch(['mode', 'lightTab', 'manualEV', 'manualCls', 'manualWarmth', 'ecFocal', 'ecFilter'], saveUi);

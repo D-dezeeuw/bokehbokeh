@@ -69,23 +69,21 @@ body {
 /* === layout: card + isolated meter sidebar === */
 .layout {
   width: 100%;
-  max-width: 680px;
+  max-width: 730px;
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+}
+.layout > .card { flex: 1 1 auto; min-width: 0; }
+.layout > .meter-sidebar {
+  flex: 0 0 34px;
+  position: sticky;
+  top: 16px;
 }
 @media (min-width: 900px) {
-  .layout {
-    max-width: 860px;
-    flex-direction: row;
-    align-items: flex-start;
-  }
-  .layout > .card { flex: 1 1 auto; min-width: 0; }
-  .layout > .meter-sidebar {
-    flex: 0 0 118px;
-    position: sticky;
-    top: 24px;
-  }
+  .layout { max-width: 738px; gap: 14px; }
+  .layout > .meter-sidebar { top: 24px; }
 }
 
 /* === card === */
@@ -118,7 +116,7 @@ body {
 .hero h1 span { font-weight: 300; }
 .hero .tag { margin: 4px 0 0; color: var(--text-dim); font-size: 0.9rem; }
 
-/* === header row + mode tabs === */
+/* === header row + camera-style mode dial === */
 .hero-row {
   display: flex;
   align-items: center;
@@ -126,39 +124,68 @@ body {
   gap: 12px;
 }
 
-.mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 4px;
-  margin-top: -8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(10, 6, 5, 0.5);
+/* A real camera mode dial: four fixed icon positions around the rim
+   (top/right/bottom/left — Day/Night/Eclipse/Settings), a red needle
+   that turns to point at whichever is active. The needle's rotation is
+   painted from JS (app.js paintModeDial) rather than a CSS class per
+   mode, so it can always take the shortest path around the circle
+   instead of occasionally spinning the long way through 270°. */
+.mode-dial {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex: 0 0 auto;
 }
-@media (max-width: 460px) {
-  .mode-tabs { grid-template-columns: repeat(2, 1fr); }
+.mode-dial-face { display: block; width: 100%; height: 100%; overflow: visible; }
+.dial-rim {
+  fill: rgba(10, 6, 5, 0.75);
+  stroke: var(--line);
+  stroke-width: 1.5;
 }
-.mtab {
-  padding: 10px 4px;
-  min-height: 44px;
+.dial-face {
+  fill: rgba(245, 158, 11, 0.05);
+  stroke: rgba(245, 158, 11, 0.18);
+  stroke-width: 0.6;
+}
+.dial-tick { stroke: var(--text-dim); stroke-width: 1.4; stroke-linecap: round; }
+.dial-indicator {
+  transform-origin: 50px 50px;
+  transition: transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.dial-needle {
+  stroke: #ff4a4a;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px rgba(255, 74, 74, 0.75));
+}
+.dial-hub { fill: #1a0e02; stroke: var(--amber); stroke-width: 1; }
+
+.dial-mark {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
-  border-radius: 10px;
+  border-radius: 50%;
   background: transparent;
   color: var(--text-dim);
-  font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
+  line-height: 22px;
+  text-align: center;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: filter 0.15s ease, transform 0.15s ease;
   -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
 }
-.mtab:hover { color: var(--text); }
-.mtab.active {
-  color: #1a0e02;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--gold) 0%, var(--amber) 100%);
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
-}
+.dial-mark:hover { filter: brightness(1.3); }
+.dial-mark.active { filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85)); transform: scale(1.12); }
+.dial-mark-day { top: -7px; left: 50%; transform: translateX(-50%); }
+.dial-mark-day.active { transform: translateX(-50%) scale(1.12); }
+.dial-mark-night { right: -7px; top: 50%; transform: translateY(-50%); }
+.dial-mark-night.active { transform: translateY(-50%) scale(1.12); }
+.dial-mark-eclipse { bottom: -7px; left: 50%; transform: translateX(-50%); }
+.dial-mark-eclipse.active { transform: translateX(-50%) scale(1.12); }
+.dial-mark-settings { left: -7px; top: 50%; transform: translateY(-50%); }
+.dial-mark-settings.active { transform: translateY(-50%) scale(1.12); }
 
 /* === location pill === */
 .loc-pill {
@@ -217,83 +244,57 @@ body {
 }
 
 /* === isolated light meter (Settings → light meter style) ===
-   Mobile-first: a horizontal strip, left (dim/cool) → right
-   (bright/warm), matching how the gradients below are drawn at 90deg.
-   Past 900px it becomes the vertical sidebar — .meter-gauge flips to
-   column-reverse (source order is still dim→bright, but the reverse
-   packs the first child at the bottom), so visually it reads bottom
-   (dim) → top (bright), the classic thermometer. */
-/* The three segments (brightness, warmth, source) always stack — that
-   part doesn't change with viewport. What changes per breakpoint is
-   each segment's OWN orientation: a full-width horizontal strip per
-   segment on mobile (three short rows read far more comfortably in
-   ~360px than one row fighting for space three ways), a single narrow
-   vertical column of all three on desktop, matching the "bar on the
-   right" ask literally. */
+   A slim vertical bar alongside the card at every viewport width — see
+   .layout above, which is a row at all breakpoints, not just desktop.
+   The three segments (brightness, warmth, source) stack in one narrow
+   column; each thermometer itself reads bottom (dim/cool) → top
+   (bright/warm), via .meter-gauge's column-reverse (source order is
+   dim-icon, track, bright-icon — reversed so the FIRST one packs at
+   the bottom). Kept intentionally small end to end per the "compact"
+   note — this is a glanceable strip, not a second control panel. */
+/* No boxed panel — the individual controls (tracks, source buttons)
+   already carry their own border, so an outer card here would just be
+   a redundant frame eating space around a bar this narrow. Padding
+   only, for breathing room against the page edge and the card. */
 .meter-sidebar {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: linear-gradient(160deg, rgba(42, 24, 8, 0.5) 0%, rgba(16, 9, 5, 0.88) 100%);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
-}
-@media (min-width: 900px) {
-  .meter-sidebar { align-items: center; padding: 16px 12px; }
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
 }
 
 .meter-seg {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-.meter-seg.meter-source { width: auto; }
-@media (min-width: 900px) {
-  .meter-seg { flex-direction: column; gap: 6px; width: auto; }
+  gap: 4px;
 }
 
 .meter-gauge {
   display: flex;
-  flex-direction: row;
+  flex-direction: column-reverse;
   align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-@media (min-width: 900px) {
-  .meter-gauge { flex-direction: column-reverse; flex: 0 0 auto; }
+  gap: 4px;
 }
 
-.meter-seg-icon { font-size: 0.85rem; line-height: 1; flex: 0 0 auto; }
+.meter-seg-icon { font-size: 0.68rem; line-height: 1; flex: 0 0 auto; }
 
 .meter-track {
   position: relative;
   overflow: hidden;
   border-radius: 999px;
   border: 1px solid var(--line);
-  width: 100%;
-  height: 26px;
-  min-width: 36px;
+  width: 14px;
+  height: 92px;
 }
 .meter-track-bright {
-  background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
+  background: linear-gradient(0deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
 }
 .meter-track-warm {
-  background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
-}
-@media (min-width: 900px) {
-  .meter-track { width: 24px; height: 148px; min-width: 0; }
-  .meter-track-bright { background: linear-gradient(0deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%); }
-  .meter-track-warm { background: linear-gradient(0deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%); }
+  background: linear-gradient(0deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
 }
 
 /* The gradient is the whole scale, always visible; a dark mask covers
@@ -302,113 +303,112 @@ body {
 .meter-fill {
   --pct: 0%;
   position: absolute;
-  inset: 0 0 0 auto;
-  width: calc(100% - var(--pct));
+  inset: 0 0 auto 0;
+  width: auto;
+  height: calc(100% - var(--pct));
   background: rgba(5, 3, 2, 0.76);
-  transition: width 0.3s ease;
+  transition: height 0.3s ease;
 }
 .meter-fill::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -1px;
-  width: 2px;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
   background: var(--gold);
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
 }
 .meter-fill-warm::after { background: #fff8ec; box-shadow: 0 0 8px rgba(255, 248, 236, 0.6); }
-@media (min-width: 900px) {
-  .meter-fill { inset: 0 0 auto 0; width: auto; height: calc(100% - var(--pct)); }
-  .meter-fill::after { top: -1px; left: 0; right: 0; bottom: auto; width: auto; height: 2px; }
-}
 
 /* The manual thermometers: a native range input reskinned to match the
-   read-only fill exactly, rotated 90deg past 900px — the standard
-   vertical-slider trick. Every rule here is qualified under
-   .meter-slider-wrap: the app's own global `input[type="range"]`
+   read-only fill exactly, rotated -90deg — the standard vertical-slider
+   trick, its direction found empirically (see commit notes) rather
+   than trusted from the transform math. Every rule here is qualified
+   under .meter-slider-wrap: the app's own global `input[type="range"]`
    reskin (further down this file) has higher specificity than a bare
    class selector and would otherwise win the cascade regardless of
    source order, silently pinning these back to their unrotated size. */
-.meter-slider-wrap { position: relative; width: 100%; height: 26px; }
+.meter-slider-wrap { position: relative; width: 14px; height: 92px; }
 .meter-slider-wrap .meter-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 26px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 92px;
+  height: 14px;
   margin: 0;
   background: transparent;
   cursor: pointer;
+  transform: translate(-50%, -50%) rotate(-90deg);
 }
 .meter-slider-wrap .meter-slider-bright::-webkit-slider-runnable-track,
 .meter-slider-wrap .meter-slider-bright::-moz-range-track {
-  height: 26px;
+  height: 14px;
   border-radius: 999px;
   background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
 }
 .meter-slider-wrap .meter-slider-warm::-webkit-slider-runnable-track,
 .meter-slider-wrap .meter-slider-warm::-moz-range-track {
-  height: 26px;
+  height: 14px;
   border-radius: 999px;
   background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
 }
+/* A knurled dial-knob thumb, not a flat disc: a ring of fine ridges
+   (repeating-conic-gradient) under a soft top highlight, the same warm
+   radial fill as before underneath, plus a thin index line through the
+   center — the pointer mark on a real focus or aperture ring. */
 .meter-slider-wrap .meter-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 20px;
   height: 20px;
-  margin-top: 3px;
+  margin-top: -3px;
   border-radius: 50%;
   border: 2px solid #1a0e02;
-  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
+  background:
+    linear-gradient(90deg, transparent 46%, rgba(26, 14, 2, 0.85) 46% 54%, transparent 54%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 30%),
+    repeating-conic-gradient(from 0deg, rgba(0, 0, 0, 0.16) 0deg 4deg, rgba(255, 255, 255, 0.07) 4deg 8deg),
+    radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .meter-slider-wrap .meter-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   border: 2px solid #1a0e02;
-  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
-}
-@media (min-width: 900px) {
-  .meter-slider-wrap { width: 24px; height: 148px; }
-  .meter-slider-wrap .meter-slider {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 148px;
-    height: 26px;
-    transform: translate(-50%, -50%) rotate(-90deg);
-  }
+  background:
+    linear-gradient(90deg, transparent 46%, rgba(26, 14, 2, 0.85) 46% 54%, transparent 54%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 30%),
+    repeating-conic-gradient(from 0deg, rgba(0, 0, 0, 0.16) 0deg 4deg, rgba(255, 255, 255, 0.07) 4deg 8deg),
+    radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .meter-val {
-  font-size: 0.72rem;
+  font-size: 0.58rem;
   font-weight: 700;
   color: var(--gold);
+  text-align: center;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex: 0 0 auto;
 }
-.meter-val small { font-weight: 400; color: var(--text-dim); margin-left: 2px; }
-.meter-val-warm { color: #ffd9a0; font-size: 0.68rem; }
+.meter-val small { font-weight: 400; color: var(--text-dim); margin-left: 1px; }
+.meter-val-warm { color: #ffd9a0; }
 
 .meter-source {
   display: flex;
-  flex-direction: row;
-  gap: 6px;
-}
-@media (min-width: 900px) {
-  .meter-source { flex-direction: column; margin-top: 4px; }
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
 }
 .msrc {
-  width: 34px;
-  height: 34px;
+  width: 26px;
+  height: 26px;
   flex: 0 0 auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(245, 158, 11, 0.05);
-  font-size: 1rem;
+  font-size: 0.78rem;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
   -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
@@ -1676,4 +1676,21 @@ input[type="range"]::-moz-range-thumb {
   .res-value { font-size: 1.35rem; }
   .presets { grid-template-columns: 1fr; }
   .when-head { flex-wrap: wrap; gap: 8px; }
+}
+
+/* The sidebar's own width is fixed (a slim bar reads the same at any
+   size), so the card is what has to give room for it on a narrow
+   phone — shrink the title and dial rather than let them collide. */
+@media (max-width: 460px) {
+  body { padding-left: 12px; padding-right: 12px; }
+  .layout { gap: 8px; }
+  .layout > .meter-sidebar { flex-basis: 30px; }
+  .card { padding: 18px 14px; }
+  .hero h1 { font-size: 1.5rem; }
+  .mode-dial { width: 48px; height: 48px; }
+  .dial-mark { width: 18px; height: 18px; font-size: 0.68rem; line-height: 18px; }
+  .dial-mark-day { top: -6px; }
+  .dial-mark-eclipse { bottom: -6px; }
+  .dial-mark-night { right: -6px; }
+  .dial-mark-settings { left: -6px; }
 }
