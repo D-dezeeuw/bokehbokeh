@@ -96,25 +96,44 @@ body {
 .hero h1 span { font-weight: 300; }
 .hero .tag { margin: 4px 0 0; color: var(--text-dim); font-size: 0.9rem; }
 
-/* === header row + mode toggle === */
+/* === header row + mode tabs === */
 .hero-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.mode-toggle {
-  width: 46px;
-  height: 46px;
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin-top: -8px;
   border: 1px solid var(--line);
-  border-radius: 50%;
-  background: rgba(124, 92, 255, 0.08);
-  font-size: 1.25rem;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-  -webkit-tap-highlight-color: rgba(124, 92, 255, 0.2);
+  border-radius: 14px;
+  background: rgba(10, 6, 5, 0.5);
 }
-.mode-toggle:hover { border-color: #9d84ff; background: rgba(124, 92, 255, 0.16); }
+.mtab {
+  padding: 10px 4px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
+}
+.mtab:hover { color: var(--text); }
+.mtab.active {
+  color: #1a0e02;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--gold) 0%, var(--amber) 100%);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
+}
 
 /* === location pill === */
 .loc-pill {
@@ -936,6 +955,237 @@ input[type="range"]::-moz-range-thumb {
   margin: 0;
   font-size: 0.78rem;
   color: var(--text-dim);
+}
+
+/* === solar eclipse === */
+.eclipse {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.eclipse .sec-head { margin-bottom: 0; }
+.ec-subhead { margin-top: 4px; }
+
+.ec-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(124, 92, 255, 0.12) 100%);
+}
+.ec-mag-block { display: flex; flex-direction: column; }
+.ec-mag {
+  font-size: 2.1rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 22px rgba(245, 158, 11, 0.45);
+}
+.ec-mag-sub { margin-top: 4px; font-size: 0.75rem; color: var(--text-dim); }
+.ec-count { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.ec-count-val {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ec-count-sub { margin-top: 3px; font-size: 0.75rem; color: var(--text-dim); }
+
+@keyframes ec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.ec-count-live {
+  color: var(--pink);
+  animation: ec-pulse 1.6s ease-in-out infinite;
+}
+
+/* --- the sky: moon crossing the disc, daylight draining with it --- */
+.ec-stage {
+  --lit: 1;
+  --obsc: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 18px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #2a1a3c 0%, #3a2412 55%, #1a0d06 100%);
+}
+/* the day going out, over the sky but under the sun itself */
+.ec-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 30% 40%, rgba(12, 8, 26, 0.55) 0%, rgba(3, 2, 8, 0.97) 100%);
+  opacity: calc(var(--obsc) * 0.92);
+  transition: opacity 0.2s ease;
+}
+.ec-disc {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: 130px;
+  height: 130px;
+  overflow: visible;
+}
+.ec-sun { filter: drop-shadow(0 0 6px rgba(255, 196, 92, 0.8)); }
+.ec-halo {
+  opacity: calc(0.2 + var(--lit) * 0.8);
+  transition: opacity 0.2s ease;
+}
+.ec-moon {
+  fill: #0a0610;
+  stroke: rgba(255, 226, 180, 0.25);
+  stroke-width: 0.012;
+  /* cx/cy/r are set from JS; browsers that treat them as CSS geometry
+     properties get the glide for free, the rest just jump */
+  transition: cx 0.12s linear, cy 0.12s linear, r 0.12s linear;
+}
+@keyframes ec-corona-spin { to { transform: rotate(360deg); } }
+.ec-corona {
+  transform-origin: 0 0;
+  animation: ec-corona-spin 26s linear infinite;
+}
+.ec-readout {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ec-phase { font-weight: 700; }
+.ec-clock {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--gold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 16px rgba(245, 158, 11, 0.4);
+}
+.ec-obsc { font-size: 0.8rem; color: var(--text-dim); }
+
+.ec-scrub { gap: 10px; }
+.ec-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.ec-btn {
+  padding: 9px 14px;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.06);
+  color: var(--gold);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
+}
+.ec-btn:hover { border-color: var(--amber); }
+
+.ec-line {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+.ec-arrow {
+  display: inline-block;
+  color: var(--gold);
+  transform-origin: 50% 50%;
+  margin-right: 4px;
+}
+
+/* --- what to bring --- */
+.ec-gear {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ec-gear-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.04);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.ec-gear-row.must {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--text);
+}
+.ec-gear-row.warn {
+  border-color: rgba(255, 93, 200, 0.5);
+  background: rgba(255, 93, 200, 0.1);
+  color: var(--text);
+}
+.ec-gear-icon { flex: 0 0 auto; font-size: 1.05rem; }
+
+/* --- how big the sun lands in the frame --- */
+.ec-frame {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ec-frame-svg { flex: 0 0 auto; width: 108px; height: 72px; }
+.ec-frame-box {
+  fill: rgba(10, 6, 5, 0.6);
+  stroke: rgba(245, 158, 11, 0.35);
+  stroke-width: 0.5;
+}
+.ec-frame-sun {
+  fill: var(--gold);
+  filter: drop-shadow(0 0 1px rgba(245, 158, 11, 0.9));
+  transition: r 0.15s ease;
+}
+.ec-frame-note { margin: 0; font-size: 0.82rem; color: var(--text-dim); }
+
+.ec-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.05);
+}
+.ec-card-h { font-size: 0.78rem; color: var(--text-dim); }
+.ec-card-set {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.ec-card-sub { font-size: 0.74rem; color: var(--text-dim); }
+
+.ec-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+@media (max-width: 520px) {
+  .ec-stage { gap: 12px; padding: 12px; }
+  .ec-disc { width: 104px; height: 104px; }
+  .ec-clock { font-size: 1.35rem; }
+  .ec-cards { grid-template-columns: 1fr; }
+  .ec-count { align-items: flex-start; text-align: left; }
 }
 
 /* === fixed answer bar === */

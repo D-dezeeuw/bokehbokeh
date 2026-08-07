@@ -35,7 +35,20 @@ sliders and one-tap presets for maximum or minimum bokeh.
    classify the scene — bright sun, overcast, shade, indoors, dim — and
    stand alone when there's no EXIF. The metered EV drives the main
    settings until cleared.
-6. **Night sky** — reads the zenith light pollution for your location from
+6. **Eclipse** — searches five years of new moons for solar eclipses
+   visible from *your* spot, using a Meeus/ELP sun and moon corrected for
+   the observer's own position on the spinning Earth (the moon sits a
+   degree off its geocentric direction — twice the sun's width, so
+   there's no eclipse without it). It reports magnitude and obscuration,
+   first/last contact, where in the sky to look and how high, the cloud
+   forecast for that hour, and a gear list that changes with the
+   circumstances. A scrubber (or a play button) runs the moon across the
+   disc while the panel dims with the light, and the settings follow:
+   aperture and ISO are fixed once, for the whole eclipse, from the
+   deepest phase you'll actually see — so only the shutter moves,
+   solved from the sun's own surface brightness behind your solar
+   filter, less what the low-sun air mass eats.
+7. **Night sky** — reads the zenith light pollution for your location from
    David Lorenz's [Light Pollution Atlas](https://djlorenz.github.io/astronomy/lp/)
    tiles (single-pixel canvas lookup, manual Bortle override available) and
    recommends star settings: trail-free shutter via the 500 rule for your
@@ -44,11 +57,10 @@ sliders and one-tap presets for maximum or minimum bokeh.
    core rides — visibility window, peak altitude and compass direction
    (or an honest "stays too low here" at high latitudes).
 
-A **Basic / Advanced / Expert** pill switcher keeps it approachable:
-Basic shows location, time, presets and the answer; Advanced adds weather
-override chips, the aperture/ISO sliders and the photo light check;
-Expert adds the measurement internals (histogram, marker chips) and the
-Night sky section. The chosen level — and the last photo analysis — are
+A **Daylight / Night sky / Eclipse** tab row switches what the app is
+answering; inside Daylight, a second row picks where the light reading
+comes from (here & now, a photo, the live viewfinder, or your own call).
+The chosen tabs, lens and filter — and the last photo analysis — are
 remembered across visits.
 
 BokehBokeh is an **installable PWA**: add it to your home screen and it
@@ -85,7 +97,7 @@ serves.
 | `index.html` | UI — Spektrum templates, no build step |
 | `styles.css` | Warm dark theme; bokeh blur is driven by one `--bk` CSS var |
 | `app.js` | State wiring: geolocation, weather fetch, presets, watches |
-| `lib.js` | Pure math: solar position, EV model, f-stop/ISO/shutter ladders |
+| `lib.js` | Pure math: solar/lunar position, eclipse circumstances, EV model, f-stop/ISO/shutter ladders |
 | `test/lib.test.js` | Unit tests for `lib.js` |
 
 ## Credits

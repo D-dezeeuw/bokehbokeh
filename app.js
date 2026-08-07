@@ -12,6 +12,8 @@ import {
   analyzePixels, parseExif, exifEV, exposureOffset, SCENES, classifyScene,
   meterAngle, trackEV, streakAmount, motionLabel, fmtSeconds,
   dofCalc, fmtDist, coreWindow, compass,
+  nextEclipses, eclipseAt, eclipsePhase, SOLAR_FILTERS, solarDiscEV,
+  eclipseAmbientEV, sunFrameFraction, localClock, fmtCountdown, CORONA_EV,
 } from './lib.js';
 
 // === External services ===
@@ -43,7 +45,9 @@ const buildWeather = async () => {
   url.searchParams.set('hourly', 'cloud_cover,weather_code,temperature_2m');
   url.searchParams.set('daily', 'sunrise,sunset');
   url.searchParams.set('timezone', 'auto');
-  url.searchParams.set('forecast_days', '2');
+  // Two weeks: the day-of question is "what will the light be doing
+  // now", but an eclipse is a date you plan for.
+  url.searchParams.set('forecast_days', '16');
   const res = await fetch(url);
   if (!res.ok) throw new Error('Weather fetch failed');
   const data = await res.json();
@@ -117,18 +121,24 @@ const savePlace = (p) => {
 const UI_KEY = 'bokehbokeh:ui';
 const SCENE_KEY = 'bokehbokeh:scene';
 
-/** UI shape: {mode, lightTab, manualEV, manualCls}. Tolerates the old
- *  tier integer this key used to hold — anything unreadable → defaults. */
+/** UI shape: {mode, lightTab, manualEV, manualCls, ecFocal, ecFilter}.
+ *  Tolerates the old tier integer this key used to hold — anything
+ *  unreadable → defaults. */
 const loadUi = () => {
-  const def = { mode: 'day', lightTab: 'auto', manualEV: 12, manualCls: null };
+  const def = {
+    mode: 'day', lightTab: 'auto', manualEV: 12, manualCls: null,
+    ecFocal: 400, ecFilter: 0,
+  };
   try {
     const v = JSON.parse(localStorage.getItem(UI_KEY));
     if (!v || typeof v !== 'object') return def;
     return {
-      mode: v.mode === 'night' ? 'night' : 'day',
+      mode: ['day', 'night', 'eclipse'].includes(v.mode) ? v.mode : 'day',
       lightTab: ['auto', 'photo', 'live', 'manual'].includes(v.lightTab) ? v.lightTab : 'auto',
       manualEV: typeof v.manualEV === 'number' ? v.manualEV : 12,
       manualCls: typeof v.manualCls === 'number' ? v.manualCls : null,
+      ecFocal: typeof v.ecFocal === 'number' ? v.ecFocal : 400,
+      ecFilter: SOLAR_FILTERS[v.ecFilter] ? v.ecFilter : 0,
     };
   } catch { return def; }
 };
@@ -140,6 +150,8 @@ const saveUi = () => {
       lightTab: appState.lightTab,
       manualEV: appState.manualEV,
       manualCls: appState.manualCls,
+      ecFocal: appState.ecFocal,
+      ecFilter: appState.ecFilter,
     }));
   } catch {}
 };
@@ -195,6 +207,15 @@ setValue('lightTab', restoredUi.lightTab); // auto | photo | live | manual
 setValue('manualEV', restoredUi.manualEV);
 setValue('manualCls', restoredUi.manualCls);
 setValue('moreOpen', false); // ND + depth-of-field expander
+setValue('eclipses', null); // upcoming solar eclipses here — null until searched
+setValue('ecIdx', 0); // which of them is on screen
+setValue('ecPos', 500); // scrub position, permille of first → last contact
+setValue('ecFollow', true); // pin the scrub to the clock while the eclipse runs
+setValue('ecPlaying', false);
+setValue('ecFocal', restoredUi.ecFocal); // the long lens you'd point at the sun
+setValue('ecFilter', restoredUi.ecFilter); // index into SOLAR_FILTERS
+setValue('ecNow', Date.now()); // ticks once a second while the eclipse tab is open
+setValue('ecGearOpen', false); // the nice-to-haves under the must-haves
 setValue('condOpen', false); // weather-override chips under the Conditions title
 setValue('locEdit', false); // location pill expanded into the search row
 // The metered override follows the restored light source: a photo's
@@ -382,6 +403,252 @@ computed('astro', ['lp', 'focal', 'place', 'wx.data', 'dayIndex'], (s) => {
     note: notes.join(' '),
   };
 });
+
+// === Solar eclipse ===
+
+/** Index into the hourly forecast arrays for any UTC instant, or -1. */
+const hourIndex = (utcMs, off, len) => {
+  const p = localParts(Date.now(), off);
+  const start = Date.UTC(p.y, p.m, p.d, 0, 0) - off * 1000;
+  const i = Math.floor((utcMs - start) / 3600000);
+  return i >= 0 && i < (len ?? 0) ? i : -1;
+};
+
+const dayLabel = (utcMs, off) =>
+  new Date(utcMs + off * 1000).toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+
+/** The chosen eclipse, framed as times and words rather than timestamps. */
+computed('ecEvent', ['eclipses', 'ecIdx', 'wx.data', 'ecNow'], (s) => {
+  const ev = s.eclipses?.[s.ecIdx ?? 0];
+  if (!ev) return null;
+  const off = s.wx?.data?.offsetSec ?? browserOffsetSec();
+  const now = s.ecNow ?? Date.now();
+  const state = now < ev.c1 ? 'upcoming' : now > ev.c4 ? 'past' : 'running';
+  const mins = Math.round((ev.c4 - ev.c1) / 60000);
+  // What people quote as "a 90% eclipse" is the magnitude — the bite out
+  // of the sun's diameter. The area actually covered is always less.
+  return {
+    kind: ev.kind,
+    kindLabel: ev.kind === 'total' ? 'Total' : ev.kind === 'annular' ? 'Annular' : 'Partial',
+    date: dayLabel(ev.peak, off),
+    magPct: Math.round(ev.mag * 100),
+    obscPct: Math.round(ev.obsc * 100),
+    c1Label: localClock(ev.c1, off),
+    peakLabel: localClock(ev.peak, off),
+    c4Label: localClock(ev.c4, off),
+    durLabel: `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`,
+    state,
+    countdown: fmtCountdown(state === 'upcoming' ? ev.c1 - now : ev.c4 - now),
+    sunAlt: Math.round(ev.sunAlt),
+    sunAz: Math.round(ev.sunAz),
+    compass: compass(ev.sunAz),
+    sunDiam: ev.sunDiam,
+    // Sunset can cut the show short — then the deepest bite you'll
+    // actually see is not the deepest bite there is.
+    setsEarly: ev.vis && ev.vis.obsc < ev.obsc - 0.01,
+    visLabel: ev.vis ? localClock(ev.vis.at, off) : '',
+    visPct: ev.vis ? Math.round(ev.vis.obsc * 100) : 0,
+    lowSun: ev.sunAlt < 12,
+    more: (s.eclipses?.length ?? 0) > 1,
+    idxLabel: `${(s.ecIdx ?? 0) + 1} of ${s.eclipses?.length ?? 1}`,
+  };
+});
+
+/** Cloud cover forecast for the eclipse hour, when it is close enough to have one. */
+computed('ecWx', ['eclipses', 'ecIdx', 'wx.data'], (s) => {
+  const ev = s.eclipses?.[s.ecIdx ?? 0];
+  const d = s.wx?.data;
+  if (!ev || !d) return { known: false };
+  const off = d.offsetSec ?? browserOffsetSec();
+  const i = hourIndex(ev.peak, off, d.code?.length);
+  if (i < 0 || d.code[i] == null) return { known: false };
+  const c = CONDITIONS[conditionFromWeather(d.code[i], d.cloud[i])];
+  return {
+    known: true,
+    ...c,
+    cloud: Math.round(d.cloud[i]),
+    temp: Math.round(d.temp[i]),
+  };
+});
+
+const SOLAR_MIN_T = 1 / 250; // fast enough to freeze the air's shimmer
+
+/**
+ * Aperture and ISO for the whole eclipse, settled once on the deepest
+ * moment you'll actually see — because the entire point of shooting the
+ * sun is that only one dial has to move while it happens. f/8 is where
+ * the lens is sharpest and the disc needs no depth of field; ISO climbs
+ * only if the deepest phase would otherwise fall past the shimmer limit.
+ */
+computed('ecBase', ['eclipses', 'ecIdx', 'ecFilter'], (s) => {
+  const ev = s.eclipses?.[s.ecIdx ?? 0];
+  if (!ev) return { N: 8, iso: 100 };
+  const deep = ev.sunAlt > 0 || !ev.vis ? ev : { sunAlt: ev.vis.sunAlt, obsc: ev.vis.obsc };
+  const worst = solarDiscEV(SOLAR_FILTERS[s.ecFilter ?? 0].density, deep.sunAlt, deep.obsc);
+  let N = 8;
+  let iso = 100;
+  if (shutterSeconds(worst, N, iso) < 1 / 8000) N = 11;
+  while (shutterSeconds(worst, N, iso) > SOLAR_MIN_T && iso < 800) iso *= 2;
+  return { N, iso };
+});
+
+/** The eclipse at the scrubbed instant: geometry, light and settings. */
+computed('ecView', ['eclipses', 'ecIdx', 'ecPos', 'ecBase', 'ecFilter', 'ecFocal', 'ecWx', 'cond', 'wx.data', 'place'], (s) => {
+  const ev = s.eclipses?.[s.ecIdx ?? 0];
+  const p = s.place;
+  if (!ev || p?.lat == null) return null;
+  const off = s.wx?.data?.offsetSec ?? browserOffsetSec();
+  const t = ev.c1 + ((ev.c4 - ev.c1) * (s.ecPos ?? 500)) / 1000;
+  const at = eclipseAt(t, p.lat, p.lon);
+  const filter = SOLAR_FILTERS[s.ecFilter ?? 0];
+  const alt = at.sunAlt;
+  // Totality is a different subject: the corona, not the photosphere,
+  // and the only phase where the filter comes off.
+  const totality = ev.kind === 'total' && at.obsc >= 0.999;
+  const discEv = totality ? CORONA_EV : solarDiscEV(filter.density, alt, at.obsc);
+  const base = totality ? { N: 8, iso: 400 } : s.ecBase ?? { N: 8, iso: 100 };
+  const exact = shutterSeconds(discEv, base.N, base.iso);
+  const snap = snapShutter(exact);
+  const solved = { N: base.N, iso: base.iso, shutter: snap.label, t: snap.t };
+  // Second camera, wide lens, no filter: the landscape itself.
+  const ambient = eclipseAmbientEV(
+    sceneEV(alt, s.ecWx?.known ? s.ecWx.penalty : (s.cond?.penalty ?? 0)),
+    at.obsc,
+  );
+  const ambIso = pickIso(ambient, 5.6, 1 / 60);
+  const ambSnap = snapShutter(shutterSeconds(ambient, 5.6, ambIso));
+  const focal = s.ecFocal ?? 400;
+  const frame = sunFrameFraction(focal, at.sunRad * 2);
+  const phase = eclipsePhase(at.obsc, t, ev, ev.kind);
+  const warnings = [];
+  if (totality && filter.density > 0) {
+    warnings.push('Totality — the filter comes off now, or you photograph nothing. Back on the instant the first bead of photosphere returns.');
+  } else if (filter.density === 0 && !totality) {
+    warnings.push('No filter: this only ever works during totality, inside the path. On a partial sun it wrecks the shutter, the sensor and your eye.');
+  } else if (exact < 1 / 8000) {
+    warnings.push('Too bright even at 1/8000 — stop down further or add density.');
+  } else if (exact > 1 / 100) {
+    warnings.push(`By now the sun is dim enough to need another stop or two of ISO — ${base.iso} won't hold a sharp frame here.`);
+  }
+  if (alt < 0) {
+    warnings.push('The sun is below the horizon at this moment — nothing to see from here.');
+  } else if (alt < 5) {
+    warnings.push(`Sun only ${alt.toFixed(1)}° up: a flat horizon is not optional, and this close to it the haze decides the exposure, not the arithmetic. Take the shutter from the histogram.`);
+  }
+  return {
+    timeLabel: localClock(t, off),
+    obsc: at.obsc,
+    obscPct: Math.round(at.obsc * 100),
+    magPct: Math.round(at.mag * 100),
+    phase: phase.label,
+    icon: phase.icon,
+    totality,
+    sunAlt: Math.round(alt * 10) / 10,
+    sunAz: Math.round(at.sunAz),
+    compass: compass(at.sunAz),
+    // Moon offset in sun radii — straight into the SVG.
+    mx: at.dx / at.sunRad,
+    my: -at.dy / at.sunRad,
+    mr: at.moonRad / at.sunRad,
+    filterLabel: totality ? 'filter off — corona' : filter.short,
+    discLabel: totality ? '🌑 The corona, filter off' : '🛡️ The disc, through the filter',
+    discSub: totality
+      ? 'mid-corona — bracket 1/1000 to 1s, it spans ten stops'
+      : `EV ${discEv} on the sun itself`,
+    ev: discEv,
+    ...solved,
+    framePct: Math.round(frame * 1000) / 10,
+    frameMm: Math.round(focal * Math.tan(at.sunRad * 2 * (Math.PI / 180)) * 100) / 100,
+    ambientEv: ambient,
+    ambientShutter: ambSnap.label,
+    ambientIso: ambIso,
+    warning: warnings.join(' '),
+  };
+});
+
+/** What to put in the bag, decided by the eclipse rather than by a listicle. */
+const gearList = (s) => {
+  const e = s.ecEvent;
+  if (!e) return [];
+  const focal = s.ecFocal ?? 400;
+  const framePct = Math.round(sunFrameFraction(focal, e.sunDiam) * 1000) / 10;
+  const filter = SOLAR_FILTERS[s.ecFilter ?? 0];
+  const out = [
+    {
+      icon: '🛡️',
+      tone: filter.density === 0 ? 'warn' : 'must',
+      text: filter.density === 0
+        ? 'A full-aperture solar filter. Nothing in this panel is safe without one outside totality.'
+        : `A full-aperture ${filter.short} solar filter, mounted in front of the lens and taped so wind can't lift it. Never a filter that screws in behind the glass.`,
+    },
+    {
+      icon: '👓',
+      tone: 'must',
+      text: 'Eclipse glasses (ISO 12312-2) for you and everyone standing next to you. Framing goes through live view — never the optical finder.',
+    },
+    {
+      icon: '🔭',
+      // Too short a lens is the one mistake you cannot fix on the day.
+      tone: focal >= 300 ? 'good' : 'must',
+      text: focal >= 300
+        ? `Your long lens: at ${focal}mm the sun is ${framePct}% of the frame height — the bite of the moon reads clearly.`
+        : `${focal}mm leaves the sun at ${framePct}% of the frame height — a dot. Bring 300mm or more if you want the crescent itself.`,
+    },
+    { icon: '🧱', tone: 'good', text: `A tripod, and a sturdy head: ${focal}mm magnifies every nudge as much as it magnifies the sun.` },
+    { icon: '⏱️', tone: 'good', text: 'Remote release or the 2-second timer, and manual focus set on the sun\'s limb at maximum magnification — autofocus hunts on a low-contrast disc.' },
+    { icon: '🔋', tone: 'good', text: 'Spare batteries and card space. Shoot bursts of 5–10 at each phase and keep the sharpest — the air, not the lens, sets the limit.' },
+  ];
+  if (e.kind === 'total' || e.kind === 'annular') {
+    out.push({
+      icon: e.kind === 'total' ? '🌑' : '💍',
+      tone: 'must',
+      text: e.kind === 'total'
+        ? 'You are inside the path: the filter comes off for totality and goes straight back on at the first bead. Rehearse that move, set a phone alarm for it — and spend at least thirty seconds of it looking, not framing.'
+        : 'You are inside the annular path: the ring never dims the way totality does. The filter stays on from first contact to last, no exceptions.',
+    });
+  }
+  if (e.lowSun) {
+    out.push({
+      icon: '🧭',
+      tone: 'must',
+      text: `The sun sits ${e.sunAlt}° above the horizon in the ${e.compass} at maximum. Scout a spot with a clear low view that way — a dyke, a beach, a roof.`,
+    });
+    out.push({
+      icon: '🌫️',
+      tone: 'tip',
+      text: 'That low, you shoot through a lot of air: expect softness and a reddening sun. Frames stacked from a burst beat any amount of fiddling with exposure.',
+    });
+  }
+  if (e.setsEarly) {
+    out.push({
+      icon: '🌅',
+      tone: 'tip',
+      text: `The sun sets mid-eclipse — the deepest you'll see from here is about ${e.visPct}% covered around ${e.visLabel}. A foreground makes that a better photo than a bare disc anyway.`,
+    });
+  }
+  if (s.ecWx?.known) {
+    out.push({
+      icon: s.ecWx.cloud >= 60 ? '☁️' : '🌤️',
+      tone: s.ecWx.cloud >= 60 ? 'warn' : 'good',
+      text: s.ecWx.cloud >= 60
+        ? `Forecast for that hour: ${s.ecWx.cloud}% cloud. Have a plan B location, and check again closer to the day.`
+        : `Forecast for that hour: ${s.ecWx.cloud}% cloud, ${s.ecWx.temp}°. Looking usable.`,
+    });
+  }
+  out.push({ icon: '📷', tone: 'tip', text: 'A second body with a wide lens: the light goes flat and strange near maximum, and that\'s the picture nobody else brings home.' });
+  out.push({ icon: '🕳️', tone: 'tip', text: 'A colander, or a card with a pinhole. Every gap projects a little crescent on the ground — the easiest photo of the day.' });
+  return out;
+};
+
+// Split so the panel opens with the things you cannot improvise on the
+// day, and the rest waits behind a tap.
+computed('ecGear', ['ecEvent', 'ecWx', 'ecFocal', 'ecFilter'], (s) =>
+  gearList(s).filter((g) => g.tone === 'must' || g.tone === 'warn'));
+
+computed('ecGearMore', ['ecEvent', 'ecWx', 'ecFocal', 'ecFilter'], (s) =>
+  gearList(s).filter((g) => g.tone !== 'must' && g.tone !== 'warn'));
 
 computed('liveView', ['live'], (s) => {
   const lv = s.live;
@@ -679,10 +946,10 @@ defineFn('setTab', (_el, _state, _delta, value) => {
   saveUi();
 });
 
-defineFn('toggleMode', () => {
-  const night = appState.mode !== 'night';
-  if (night) stopLive();
-  setValue('mode', night ? 'night' : 'day');
+defineFn('setMode', (_el, _state, _delta, value) => {
+  if (appState.mode === value) return;
+  if (value !== 'day') stopLive();
+  setValue('mode', value);
   setValue('sheetOpen', false);
   spektrum.tick();
   saveUi();
@@ -871,9 +1138,106 @@ defineFn('useLiveReading', () => {
 // The camera has no business running while hidden; the wake lock is
 // auto-released on hide, so re-acquire it if a countdown is still going.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopLive();
-  else if (timerInterval && !wakeLock) acquireWakeLock();
+  if (document.hidden) {
+    stopLive();
+    clearInterval(ecTimer);
+    ecTimer = 0;
+  } else {
+    syncEcTimer();
+    if (timerInterval && !wakeLock) acquireWakeLock();
+  }
 });
+
+// --- Eclipse scrubbing ---
+
+/** Where in the run-up we are, as a scrub position. */
+const posOfTime = (ev, t) =>
+  Math.max(0, Math.min(1000, Math.round(((t - ev.c1) / (ev.c4 - ev.c1)) * 1000)));
+
+let ecPlayTimer = 0;
+
+const stopEcPlay = () => {
+  clearInterval(ecPlayTimer);
+  ecPlayTimer = 0;
+  if (appState.ecPlaying) setValue('ecPlaying', false);
+};
+
+/** Park the scrub where it says the most: on the clock if the eclipse is
+ *  running, on maximum otherwise. */
+const resetScrub = () => {
+  const ev = appState.eclipses?.[appState.ecIdx ?? 0];
+  stopEcPlay();
+  if (!ev) return;
+  const now = Date.now();
+  const live = now >= ev.c1 && now <= ev.c4;
+  setValue('ecFollow', live);
+  // Park on maximum — or, if the sun has set by then, on the deepest
+  // moment that is actually still in the sky.
+  const deepest = ev.sunAlt > 0 ? ev.peak : ev.vis?.at ?? ev.peak;
+  setValue('ecPos', posOfTime(ev, live ? now : deepest));
+};
+
+defineFn('ecScrub', () => {
+  setValue('ecFollow', false);
+  stopEcPlay();
+});
+
+defineFn('ecPlay', () => {
+  if (ecPlayTimer) {
+    stopEcPlay();
+    return;
+  }
+  setValue('ecFollow', false);
+  setValue('ecPlaying', true);
+  if ((appState.ecPos ?? 0) >= 995) setValue('ecPos', 0);
+  ecPlayTimer = setInterval(() => {
+    const next = (appState.ecPos ?? 0) + 5;
+    setValue('ecPos', Math.min(1000, next));
+    if (next >= 1000) stopEcPlay();
+  }, 40);
+});
+
+defineFn('ecLive', resetScrub);
+
+defineFn('ecNext', () => {
+  const list = appState.eclipses ?? [];
+  if (list.length < 2) return;
+  setValue('ecIdx', ((appState.ecIdx ?? 0) + 1) % list.length);
+  spektrum.tick();
+  resetScrub();
+});
+
+defineFn('toggleEcGear', () => setValue('ecGearOpen', !appState.ecGearOpen));
+
+defineFn('setEcFilter', (_el, _state, _delta, value) => {
+  setValue('ecFilter', value);
+  saveUi();
+});
+
+// The eclipse tab is the one place where the clock itself is the point,
+// so it gets a heartbeat — but only while it is on screen.
+let ecTimer = 0;
+
+const ecTick = () => {
+  setValue('ecNow', Date.now());
+  const ev = appState.eclipses?.[appState.ecIdx ?? 0];
+  if (!ev || !appState.ecFollow) return;
+  const now = Date.now();
+  if (now >= ev.c1 && now <= ev.c4) setValue('ecPos', posOfTime(ev, now));
+};
+
+const syncEcTimer = () => {
+  clearInterval(ecTimer);
+  ecTimer = 0;
+  if (appState.mode !== 'eclipse') {
+    stopEcPlay();
+    return;
+  }
+  ecTick();
+  ecTimer = setInterval(ecTick, 1000);
+};
+
+watch(['mode'], syncEcTimer);
 
 defineFn('retryWx', () => refetchWx?.());
 
@@ -903,6 +1267,28 @@ const refreshLp = () => {
     .catch(() => setValue('lpZone', null));
 };
 watch(['place'], refreshLp);
+
+// Upcoming eclipses for this exact spot. Five years of new moons is a
+// tenth of a second of arithmetic — off the critical path all the same,
+// since nothing on screen is waiting for it.
+let lastEcKey = '';
+const refreshEclipses = () => {
+  const p = appState.place;
+  const k = wxKey(p);
+  if (!k || k === lastEcKey) return;
+  lastEcKey = k;
+  setTimeout(() => {
+    let found = [];
+    try {
+      found = nextEclipses(Date.now(), p.lat, p.lon, { years: 5, limit: 3 });
+    } catch {}
+    setValue('eclipses', found);
+    setValue('ecIdx', 0);
+    spektrum.tick();
+    resetScrub();
+  }, 0);
+};
+watch(['place'], refreshEclipses);
 
 // Keep the search box mirroring the resolved place (unless the user is typing).
 watch(['place'], () => {
@@ -977,6 +1363,29 @@ const paintCore = () => {
 };
 watch(['astro'], paintCore);
 
+// The eclipse view: the moon rides across the sun, the sky dims with the
+// obscuration, and the compass arrow points where to stand looking.
+const paintEclipse = () => {
+  const v = appState.ecView;
+  const { ecMoon, ecSky, ecArrow, ecFrameSun } = spektrum.refs;
+  if (!v) return;
+  if (ecMoon) {
+    ecMoon.setAttribute('cx', v.mx.toFixed(4));
+    ecMoon.setAttribute('cy', v.my.toFixed(4));
+    ecMoon.setAttribute('r', v.mr.toFixed(4));
+  }
+  if (ecSky) {
+    // Daylight falls with the uncovered fraction, and the last few
+    // percent are what everyone remembers.
+    ecSky.style.setProperty('--lit', (1 - v.obsc).toFixed(3));
+    ecSky.style.setProperty('--obsc', v.obsc.toFixed(3));
+  }
+  if (ecArrow) ecArrow.style.transform = `rotate(${v.sunAz - 90}deg)`;
+  // Sun disc drawn to scale inside a 36 × 24 mm frame.
+  if (ecFrameSun) ecFrameSun.setAttribute('r', Math.max(0.06, v.frameMm / 2).toFixed(3));
+};
+watch(['ecView'], paintEclipse);
+
 // Position the depth-of-field diagram markers along the log track.
 const paintDof = () => {
   const el = spektrum.refs.dofTrack;
@@ -1018,10 +1427,13 @@ paintMeter();
 paintStreak();
 paintDof();
 paintCore();
+paintEclipse();
+syncEcTimer();
 // Persist layout choices whenever they change (also covers boot defaults).
-watch(['mode', 'lightTab', 'manualEV', 'manualCls'], saveUi);
+watch(['mode', 'lightTab', 'manualEV', 'manualCls', 'ecFocal', 'ecFilter'], saveUi);
 restoreScenePreview(restoredScene);
 refreshLp(); // restored place doesn't fire the place watch
+refreshEclipses();
 
 // First visit: ask the browser for a location. Return visits reuse the
 // saved place (the 📍 button re-asks at any time).
