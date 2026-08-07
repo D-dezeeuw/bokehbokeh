@@ -173,6 +173,81 @@ export const sunPhase = (elev) => {
   return { phase: 'Night', phaseIcon: '🌙' };
 };
 
+// === Light warmth ===
+
+/**
+ * Rough color-warmth score from sun elevation alone: 0 (no natural
+ * light left to speak of — whatever's lighting the scene is almost
+ * certainly artificial) through 0.33 (the floor of natural light, cool
+ * open shade or overcast) up to 1 (the orange hour either side of
+ * sunrise/sunset). Same anchor-and-interpolate shape as clearSkyEV, just
+ * tuned to how photographers talk about light rather than to exposure.
+ * There's no sensor behind this — it's what you'd guess from the clock.
+ */
+const WARMTH_CURVE = [
+  [-90, 0], [-8, 0], [-3, 0.5], [0, 0.82], [4, 0.95], [9, 0.68],
+  [20, 0.56], [40, 0.5], [90, 0.48],
+];
+
+export const lightWarmth = (elev, penalty = 0) => {
+  let base = WARMTH_CURVE.at(-1)[1];
+  if (elev <= WARMTH_CURVE[0][0]) {
+    base = WARMTH_CURVE[0][1];
+  } else {
+    for (let i = 1; i < WARMTH_CURVE.length; i++) {
+      const [x1, y1] = WARMTH_CURVE[i - 1];
+      const [x2, y2] = WARMTH_CURVE[i];
+      if (elev <= x2) { base = y1 + ((elev - x1) / (x2 - x1)) * (y2 - y1); break; }
+    }
+  }
+  // Cloud scatters and cools direct sun; fades out with the same window
+  // sceneEV uses, so it never tugs the already-artificial night floor.
+  const cooled = base - 0.15 * Math.min(1, penalty / 2.5) * daylightFactor(elev);
+  return Math.max(0, Math.min(1, Math.round(cooled * 100) / 100));
+};
+
+/**
+ * Map a measured R/B pixel ratio (the `warmth` marker from
+ * analyzePixels) onto the natural cool→warm two-thirds of the warmth
+ * scale (0.33–1). Anchors: neutral daylight (ratio ≈1.0) sits mid-band;
+ * open shade/overcast (≈0.85, bluer) bottoms it out; a golden-hour or
+ * tungsten cast (≈1.55+) tops it out.
+ */
+export const warmthFromRatio = (ratio) => {
+  const t = Math.max(0, Math.min(1, (ratio - 0.82) / (1.55 - 0.82)));
+  return Math.round((0.33 + t * 0.67) * 100) / 100;
+};
+
+/**
+ * Combined warmth score for a photo/live reading: the SCENES index
+ * decides whether this is artificial light at all. Indoor/dim scenes
+ * are artificial by definition and placed within the bottom third by
+ * the same ratio — a warmer/oranger cast (tungsten) sits higher in that
+ * band than a cooler one (LED, fluorescent). Everything else uses the
+ * natural cool→warm mapping directly.
+ */
+export const measuredWarmth = (sceneCls, ratio) => {
+  if (sceneCls === 3 || sceneCls === 4) {
+    const t = Math.max(0, Math.min(1, (ratio - 0.75) / (1.6 - 0.75)));
+    return Math.round(t * 0.33 * 100) / 100;
+  }
+  return warmthFromRatio(ratio);
+};
+
+/**
+ * A friendly, approximate white-balance figure for a warmth score — for
+ * the readout only, never fed back into exposure math. Below the
+ * artificial band there's no honest single Kelvin figure (could be a
+ * warm bulb or a cool LED), so that band gets a word instead of a
+ * number.
+ */
+export const warmthKelvinLabel = (score) => {
+  if (score < 0.33) return 'mixed / artificial';
+  const t = (score - 0.33) / 0.67; // 0 cool → 1 warm
+  const k = Math.round((7500 - t * (7500 - 2800)) / 100) * 100;
+  return `≈${k}K`;
+};
+
 // === Night sky / light pollution ===
 
 /**
@@ -557,13 +632,16 @@ export const trackEV = ({ exposureTime, iso } = {}, N = 1.8) => {
 // === Depth of field ===
 
 /**
- * Full-frame depth of field (circle of confusion 0.03 mm by default).
- * focal in mm, N aperture, subject distance in meters. Returns meters:
- * near/far sharp limits (far may be Infinity beyond the hyperfocal
- * point), the hyperfocal distance, and how large a point light at
- * infinity blurs on the sensor, as % of frame height (24 mm).
+ * Depth of field, full-frame by default (circle of confusion 0.03 mm,
+ * frame height 24 mm). focal in mm, N aperture, subject distance in
+ * meters. Returns meters: near/far sharp limits (far may be Infinity
+ * beyond the hyperfocal point), the hyperfocal distance, and how large
+ * a point light at infinity blurs on the sensor, as % of frame height.
+ * A smaller sensor gets a proportionally smaller coc/frameMm from the
+ * caller (see SENSOR_FORMATS) — the acceptable blur circle shrinks with
+ * the format exactly as the frame it has to look sharp across does.
  */
-export const dofCalc = (focal, N, subjectM, coc = 0.03) => {
+export const dofCalc = (focal, N, subjectM, coc = 0.03, frameMm = 24) => {
   const f = focal;
   const s = subjectM * 1000;
   const H = (f * f) / (N * coc) + f;
@@ -574,7 +652,7 @@ export const dofCalc = (focal, N, subjectM, coc = 0.03) => {
     near: near / 1000,
     far: far === Infinity ? Infinity : far / 1000,
     hyperfocal: H / 1000,
-    blurPct: Math.round((disc / 24) * 1000) / 10,
+    blurPct: Math.round((disc / frameMm) * 1000) / 10,
   };
 };
 
@@ -583,6 +661,60 @@ export const fmtDist = (m) => {
   if (m < 1) return `${Math.round(m * 100)}cm`;
   if (m < 10) return `${Math.round(m * 10) / 10}m`;
   return `${Math.round(m)}m`;
+};
+
+// === Gear: sensor formats & lenses ===
+
+/** Sensor formats and their full-frame-equivalent crop factor. */
+export const SENSOR_FORMATS = [
+  { key: 'ff', label: 'Full-frame', crop: 1 },
+  { key: 'aps-c', label: 'APS-C', crop: 1.5 },
+  { key: 'aps-c-canon', label: 'APS-C (Canon)', crop: 1.6 },
+  { key: 'mft', label: 'Micro Four Thirds', crop: 2 },
+  { key: 'medium', label: 'Medium format', crop: 0.79 },
+  { key: '1inch', label: '1-inch', crop: 2.7 },
+];
+
+export const CAMERA_BRANDS = [
+  'Sony', 'Canon', 'Nikon', 'Fujifilm', 'Panasonic / Lumix',
+  'OM System / Olympus', 'Leica', 'Pentax', 'Other',
+];
+
+/** The union focal-length range covered by a lens collection, or null. */
+export const lensEnvelope = (lenses) => {
+  if (!lenses || !lenses.length) return null;
+  return {
+    min: Math.min(...lenses.map((l) => l.minMm)),
+    max: Math.max(...lenses.map((l) => l.maxMm)),
+  };
+};
+
+/**
+ * The widest (numerically smallest) aperture any lens in the collection
+ * can actually deliver at a given focal length — a variable-aperture
+ * zoom is interpolated linearly between its two ends, which is what
+ * every spec sheet implies even though the real curve bends a little.
+ * Lenses that don't reach that focal length are skipped; null means
+ * "nothing in the bag covers this."
+ */
+export const fastestApertureAt = (lenses, focalMm) => {
+  if (!lenses || !lenses.length) return null;
+  let best = null;
+  for (const l of lenses) {
+    if (focalMm < l.minMm - 0.5 || focalMm > l.maxMm + 0.5) continue;
+    const span = l.maxMm - l.minMm;
+    const t = span > 0 ? Math.max(0, Math.min(1, (focalMm - l.minMm) / span)) : 0;
+    const n = l.minN + t * (l.maxN - l.minN);
+    if (best == null || n < best) best = n;
+  }
+  return best == null ? null : Math.round(best * 10) / 10;
+};
+
+/** "24-70mm f/2.8" for a zoom, "50mm f/1.8" for a prime. */
+export const lensLabel = ({ minMm, maxMm, minN, maxN }) => {
+  const mm = minMm === maxMm ? `${minMm}mm` : `${minMm}-${maxMm}mm`;
+  const f = minN === maxN ? `f/${minN}` : `f/${minN}-${maxN}`;
+  return `${mm} ${f}`;
 };
 
 /**

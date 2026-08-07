@@ -66,6 +66,28 @@ body {
 .bg-bokeh i:nth-child(6) { width: 90px; height: 90px; top: 8%; left: 46%; background: var(--gold); }
 .bg-bokeh i:nth-child(7) { width: 150px; height: 150px; bottom: -4%; left: 52%; background: var(--cyan); }
 
+/* === layout: card + isolated meter sidebar === */
+.layout {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (min-width: 900px) {
+  .layout {
+    max-width: 860px;
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .layout > .card { flex: 1 1 auto; min-width: 0; }
+  .layout > .meter-sidebar {
+    flex: 0 0 118px;
+    position: sticky;
+    top: 24px;
+  }
+}
+
 /* === card === */
 .card {
   position: relative;
@@ -106,13 +128,16 @@ body {
 
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   padding: 4px;
   margin-top: -8px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: rgba(10, 6, 5, 0.5);
+}
+@media (max-width: 460px) {
+  .mode-tabs { grid-template-columns: repeat(2, 1fr); }
 }
 .mtab {
   padding: 10px 4px;
@@ -189,6 +214,210 @@ body {
 }
 @media (max-width: 420px) {
   .light-tabs { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* === isolated light meter (Settings → light meter style) ===
+   Mobile-first: a horizontal strip, left (dim/cool) → right
+   (bright/warm), matching how the gradients below are drawn at 90deg.
+   Past 900px it becomes the vertical sidebar — .meter-gauge flips to
+   column-reverse (source order is still dim→bright, but the reverse
+   packs the first child at the bottom), so visually it reads bottom
+   (dim) → top (bright), the classic thermometer. */
+/* The three segments (brightness, warmth, source) always stack — that
+   part doesn't change with viewport. What changes per breakpoint is
+   each segment's OWN orientation: a full-width horizontal strip per
+   segment on mobile (three short rows read far more comfortably in
+   ~360px than one row fighting for space three ways), a single narrow
+   vertical column of all three on desktop, matching the "bar on the
+   right" ask literally. */
+.meter-sidebar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(42, 24, 8, 0.5) 0%, rgba(16, 9, 5, 0.88) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
+}
+@media (min-width: 900px) {
+  .meter-sidebar { align-items: center; padding: 16px 12px; }
+}
+
+.meter-seg {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.meter-seg.meter-source { width: auto; }
+@media (min-width: 900px) {
+  .meter-seg { flex-direction: column; gap: 6px; width: auto; }
+}
+
+.meter-gauge {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .meter-gauge { flex-direction: column-reverse; flex: 0 0 auto; }
+}
+
+.meter-seg-icon { font-size: 0.85rem; line-height: 1; flex: 0 0 auto; }
+
+.meter-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  width: 100%;
+  height: 26px;
+  min-width: 36px;
+}
+.meter-track-bright {
+  background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
+}
+.meter-track-warm {
+  background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
+}
+@media (min-width: 900px) {
+  .meter-track { width: 24px; height: 148px; min-width: 0; }
+  .meter-track-bright { background: linear-gradient(0deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%); }
+  .meter-track-warm { background: linear-gradient(0deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%); }
+}
+
+/* The gradient is the whole scale, always visible; a dark mask covers
+   the unfilled portion (like a thermometer's empty tube), leaving a
+   bright edge exactly at the reading. */
+.meter-fill {
+  --pct: 0%;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: calc(100% - var(--pct));
+  background: rgba(5, 3, 2, 0.76);
+  transition: width 0.3s ease;
+}
+.meter-fill::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+.meter-fill-warm::after { background: #fff8ec; box-shadow: 0 0 8px rgba(255, 248, 236, 0.6); }
+@media (min-width: 900px) {
+  .meter-fill { inset: 0 0 auto 0; width: auto; height: calc(100% - var(--pct)); }
+  .meter-fill::after { top: -1px; left: 0; right: 0; bottom: auto; width: auto; height: 2px; }
+}
+
+/* The manual thermometers: a native range input reskinned to match the
+   read-only fill exactly, rotated 90deg past 900px — the standard
+   vertical-slider trick. Every rule here is qualified under
+   .meter-slider-wrap: the app's own global `input[type="range"]`
+   reskin (further down this file) has higher specificity than a bare
+   class selector and would otherwise win the cascade regardless of
+   source order, silently pinning these back to their unrotated size. */
+.meter-slider-wrap { position: relative; width: 100%; height: 26px; }
+.meter-slider-wrap .meter-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.meter-slider-wrap .meter-slider-bright::-webkit-slider-runnable-track,
+.meter-slider-wrap .meter-slider-bright::-moz-range-track {
+  height: 26px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
+}
+.meter-slider-wrap .meter-slider-warm::-webkit-slider-runnable-track,
+.meter-slider-wrap .meter-slider-warm::-moz-range-track {
+  height: 26px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
+}
+.meter-slider-wrap .meter-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 2px solid #1a0e02;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
+}
+.meter-slider-wrap .meter-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #1a0e02;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
+}
+@media (min-width: 900px) {
+  .meter-slider-wrap { width: 24px; height: 148px; }
+  .meter-slider-wrap .meter-slider {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 148px;
+    height: 26px;
+    transform: translate(-50%, -50%) rotate(-90deg);
+  }
+}
+
+.meter-val {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.meter-val small { font-weight: 400; color: var(--text-dim); margin-left: 2px; }
+.meter-val-warm { color: #ffd9a0; font-size: 0.68rem; }
+
+.meter-source {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+}
+@media (min-width: 900px) {
+  .meter-source { flex-direction: column; margin-top: 4px; }
+}
+.msrc {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.05);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
+}
+.msrc:hover { border-color: var(--amber); }
+.msrc.active {
+  border-color: var(--amber);
+  background: linear-gradient(135deg, var(--gold) 0%, var(--amber) 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.25);
 }
 
 /* === look "more" expander === */
@@ -1147,6 +1376,13 @@ input[type="range"]::-moz-range-thumb {
   stroke: rgba(245, 158, 11, 0.35);
   stroke-width: 0.5;
 }
+.ec-frame-crop {
+  fill: rgba(124, 92, 255, 0.1);
+  stroke: #9d84ff;
+  stroke-width: 0.4;
+  stroke-dasharray: 1.2 0.8;
+  transition: x 0.15s ease, y 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
 .ec-frame-sun {
   fill: var(--gold);
   filter: drop-shadow(0 0 1px rgba(245, 158, 11, 0.9));
@@ -1186,6 +1422,143 @@ input[type="range"]::-moz-range-thumb {
   .ec-clock { font-size: 1.35rem; }
   .ec-cards { grid-template-columns: 1fr; }
   .ec-count { align-items: flex-start; text-align: left; }
+}
+
+/* === settings === */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings .sec-head { margin-bottom: 0; }
+.settings-subhead { margin-top: 4px; }
+
+.settings-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.settings-select {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(10, 6, 5, 0.6);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  cursor: pointer;
+}
+.settings-select:focus { border-color: var(--amber); }
+.settings-row .search-input { flex: 2 1 220px; }
+
+.settings-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+.settings-note-top { margin-top: -4px; }
+.settings-hint {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed rgba(245, 158, 11, 0.3);
+  border-radius: 12px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.lens-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lens-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.05);
+}
+.lens-label { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lens-remove {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.lens-remove:hover { color: var(--pink); border-color: var(--pink); }
+
+.lens-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(10, 6, 5, 0.4);
+}
+.lens-form-row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.lens-form-label {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+.lens-form-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lens-form-dash { color: var(--text-dim); }
+.lens-form-input {
+  width: 64px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(10, 6, 5, 0.6);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.lens-form-input:focus { border-color: var(--amber); }
+.lens-form-input-wide { width: 100%; flex: 1; }
+.lens-add {
+  align-self: flex-start;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--amber) 0%, #d97706 100%);
+  color: #1a0e02;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.lens-add:hover { filter: brightness(1.08); }
+
+@media (max-width: 520px) {
+  .lens-form-input-wide { width: auto; flex: 1 1 90px; }
 }
 
 /* === fixed answer bar === */

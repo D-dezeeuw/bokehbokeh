@@ -14,6 +14,8 @@ import {
   dofCalc, fmtDist, coreWindow, compass,
   nextEclipses, eclipseAt, eclipsePhase, SOLAR_FILTERS, solarDiscEV,
   eclipseAmbientEV, sunFrameFraction, localClock, fmtCountdown, CORONA_EV,
+  lightWarmth, measuredWarmth, warmthKelvinLabel,
+  SENSOR_FORMATS, lensEnvelope, fastestApertureAt, lensLabel,
 } from './lib.js';
 
 // === External services ===
@@ -121,22 +123,23 @@ const savePlace = (p) => {
 const UI_KEY = 'bokehbokeh:ui';
 const SCENE_KEY = 'bokehbokeh:scene';
 
-/** UI shape: {mode, lightTab, manualEV, manualCls, ecFocal, ecFilter}.
- *  Tolerates the old tier integer this key used to hold — anything
- *  unreadable → defaults. */
+/** UI shape: {mode, lightTab, manualEV, manualCls, manualWarmth, ecFocal,
+ *  ecFilter}. Tolerates the old tier integer this key used to hold —
+ *  anything unreadable → defaults. */
 const loadUi = () => {
   const def = {
     mode: 'day', lightTab: 'auto', manualEV: 12, manualCls: null,
-    ecFocal: 400, ecFilter: 0,
+    manualWarmth: null, ecFocal: 400, ecFilter: 0,
   };
   try {
     const v = JSON.parse(localStorage.getItem(UI_KEY));
     if (!v || typeof v !== 'object') return def;
     return {
-      mode: ['day', 'night', 'eclipse'].includes(v.mode) ? v.mode : 'day',
+      mode: ['day', 'night', 'eclipse', 'settings'].includes(v.mode) ? v.mode : 'day',
       lightTab: ['auto', 'photo', 'live', 'manual'].includes(v.lightTab) ? v.lightTab : 'auto',
       manualEV: typeof v.manualEV === 'number' ? v.manualEV : 12,
       manualCls: typeof v.manualCls === 'number' ? v.manualCls : null,
+      manualWarmth: typeof v.manualWarmth === 'number' ? v.manualWarmth : null,
       ecFocal: typeof v.ecFocal === 'number' ? v.ecFocal : 400,
       ecFilter: SOLAR_FILTERS[v.ecFilter] ? v.ecFilter : 0,
     };
@@ -150,8 +153,54 @@ const saveUi = () => {
       lightTab: appState.lightTab,
       manualEV: appState.manualEV,
       manualCls: appState.manualCls,
+      manualWarmth: appState.manualWarmth,
       ecFocal: appState.ecFocal,
       ecFilter: appState.ecFilter,
+    }));
+  } catch {}
+};
+
+const PREFS_KEY = 'bokehbokeh:prefs';
+
+/**
+ * Gear & default-behavior preferences, set from the Settings tab.
+ * openingMode/defaultLightTab are pins, not "remembers" — null means
+ * "no pin, keep behaving like every other bit of UI state and just
+ * pick up wherever the last visit left off" (loadUi already does that).
+ */
+const loadPrefs = () => {
+  const def = {
+    bodyBrand: '', bodyModel: '', sensorFormat: 'ff', lenses: [],
+    defaultLightTab: null, openingMode: null, meterMode: 'isolated',
+  };
+  try {
+    const v = JSON.parse(localStorage.getItem(PREFS_KEY));
+    if (!v || typeof v !== 'object') return def;
+    const lenses = Array.isArray(v.lenses)
+      ? v.lenses.filter((l) => l && [l.minMm, l.maxMm, l.minN, l.maxN].every((n) => typeof n === 'number'))
+      : [];
+    return {
+      bodyBrand: typeof v.bodyBrand === 'string' ? v.bodyBrand : '',
+      bodyModel: typeof v.bodyModel === 'string' ? v.bodyModel : '',
+      sensorFormat: SENSOR_FORMATS.some((f) => f.key === v.sensorFormat) ? v.sensorFormat : 'ff',
+      lenses,
+      defaultLightTab: ['auto', 'photo', 'live', 'manual'].includes(v.defaultLightTab) ? v.defaultLightTab : null,
+      openingMode: ['day', 'night', 'eclipse'].includes(v.openingMode) ? v.openingMode : null,
+      meterMode: v.meterMode === 'integrated' ? 'integrated' : 'isolated',
+    };
+  } catch { return def; }
+};
+
+const savePrefs = () => {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      bodyBrand: appState.prefBodyBrand,
+      bodyModel: appState.prefBodyModel,
+      sensorFormat: appState.prefSensorFormat,
+      lenses: appState.prefLenses,
+      defaultLightTab: appState.prefDefaultLightTab,
+      openingMode: appState.prefOpeningMode,
+      meterMode: appState.prefMeterMode,
     }));
   } catch {}
 };
@@ -195,6 +244,12 @@ setValue('lpOverride', -1); // -1 = auto (from atlas)
 setValue('focal', 20);
 const restoredScene = loadScene();
 const restoredUi = loadUi();
+const restoredPrefs = loadPrefs();
+// Settings' openingMode/defaultLightTab are pins that override whatever
+// the last session left the UI on; unset (null), the app behaves exactly
+// as before and just resumes where you left it.
+const initMode = restoredPrefs.openingMode ?? restoredUi.mode;
+const initLightTab = restoredPrefs.defaultLightTab ?? restoredUi.lightTab;
 setValue('scene', restoredScene); // photo light-check result survives refresh
 setValue('sceneError', '');
 setValue('live', null); // live viewfinder reading while the camera runs
@@ -202,10 +257,11 @@ setValue('ndStops', 0); // 0 / 3 / 6 / 10 = none / ND8 / ND64 / ND1000
 setValue('timer', null); // running long-exposure countdown
 setValue('sheetOpen', false); // answer-bar detail sheet
 setValue('distV', 55); // subject-distance slider 0–100 (log 0.3–20 m) ≈ 3 m
-setValue('mode', restoredUi.mode); // day | night (astro)
-setValue('lightTab', restoredUi.lightTab); // auto | photo | live | manual
+setValue('mode', initMode); // day | night (astro) | eclipse | settings
+setValue('lightTab', initLightTab); // auto | photo | live | manual
 setValue('manualEV', restoredUi.manualEV);
 setValue('manualCls', restoredUi.manualCls);
+setValue('manualWarmth', restoredUi.manualWarmth); // 0–1, null until first dragged
 setValue('moreOpen', false); // ND + depth-of-field expander
 setValue('eclipses', null); // upcoming solar eclipses here — null until searched
 setValue('ecIdx', 0); // which of them is on screen
@@ -218,13 +274,21 @@ setValue('ecNow', Date.now()); // ticks once a second while the eclipse tab is o
 setValue('ecGearOpen', false); // the nice-to-haves under the must-haves
 setValue('condOpen', false); // weather-override chips under the Conditions title
 setValue('locEdit', false); // location pill expanded into the search row
+// --- Settings: gear & default-behavior preferences ---
+setValue('prefBodyBrand', restoredPrefs.bodyBrand);
+setValue('prefBodyModel', restoredPrefs.bodyModel);
+setValue('prefSensorFormat', restoredPrefs.sensorFormat);
+setValue('prefLenses', restoredPrefs.lenses);
+setValue('prefDefaultLightTab', restoredPrefs.defaultLightTab);
+setValue('prefOpeningMode', restoredPrefs.openingMode);
+setValue('prefMeterMode', restoredPrefs.meterMode); // isolated (new bar) | integrated (old dial)
 // The metered override follows the restored light source: a photo's
 // stored EV on the photo tab, the manual dial on manual, else the model.
 setValue(
   'meteredEV',
-  restoredUi.lightTab === 'photo' && restoredScene
+  initLightTab === 'photo' && restoredScene
     ? restoredScene.ev
-    : restoredUi.lightTab === 'manual'
+    : initLightTab === 'manual'
       ? restoredUi.manualEV
       : null,
 );
@@ -295,11 +359,12 @@ computed('timerLabel', ['timer'], (s) =>
 // subject-distance slider is log-scaled 0.3–20 m.
 const DIST_MIN = 0.3;
 const DIST_RANGE = 20 / 0.3;
-computed('dof', ['focal', 'apertureIdx', 'distV'], (s) => {
+computed('dof', ['focal', 'apertureIdx', 'distV', 'cropFactor'], (s) => {
   const focal = s.focal ?? 20;
   const N = F_STOPS[s.apertureIdx ?? 3] ?? 1.8;
+  const crop = s.cropFactor ?? 1;
   const dist = DIST_MIN * Math.pow(DIST_RANGE, (s.distV ?? 55) / 100);
-  const d = dofCalc(focal, N, dist);
+  const d = dofCalc(focal, N, dist, 0.03 / crop, 24 / crop);
   const pct = (m) =>
     Math.max(0, Math.min(100, (Math.log(m / DIST_MIN) / Math.log(DIST_RANGE)) * 100));
   return {
@@ -362,14 +427,17 @@ computed('lp', ['lpZone', 'lpOverride'], (s) => {
   return { ...c, sqm: zi.sqm, bortle: zi.bortle, auto: true, known: true };
 });
 
-computed('astro', ['lp', 'focal', 'place', 'wx.data', 'dayIndex'], (s) => {
+computed('astro', ['lp', 'focal', 'place', 'wx.data', 'dayIndex', 'cropFactor'], (s) => {
   const p = s.place;
   if (p?.lat == null) return null;
   const off = s.wx?.data?.offsetSec ?? browserOffsetSec();
   const day = s.dayIndex ?? 0;
   const focal = s.focal ?? 20;
+  const crop = s.cropFactor ?? 1;
   const N = 2.8;
-  const t = trailLimit(focal);
+  // The 500 rule is defined against a full-frame sensor; a smaller one
+  // packs more pixels into the same angle of sky, so trails show sooner.
+  const t = trailLimit(focal * crop);
   const sqm = s.lp?.sqm ?? 20.9;
   const { iso, clipped } = astroIso(sqm, N, t);
   const win = darknessWindow(off, Date.now(), day, p.lat, p.lon);
@@ -495,7 +563,7 @@ computed('ecBase', ['eclipses', 'ecIdx', 'ecFilter'], (s) => {
 });
 
 /** The eclipse at the scrubbed instant: geometry, light and settings. */
-computed('ecView', ['eclipses', 'ecIdx', 'ecPos', 'ecBase', 'ecFilter', 'ecFocal', 'ecWx', 'cond', 'wx.data', 'place'], (s) => {
+computed('ecView', ['eclipses', 'ecIdx', 'ecPos', 'ecBase', 'ecFilter', 'ecFocal', 'ecWx', 'cond', 'wx.data', 'place', 'cropFactor'], (s) => {
   const ev = s.eclipses?.[s.ecIdx ?? 0];
   const p = s.place;
   if (!ev || p?.lat == null) return null;
@@ -520,7 +588,8 @@ computed('ecView', ['eclipses', 'ecIdx', 'ecPos', 'ecBase', 'ecFilter', 'ecFocal
   const ambIso = pickIso(ambient, 5.6, 1 / 60);
   const ambSnap = snapShutter(shutterSeconds(ambient, 5.6, ambIso));
   const focal = s.ecFocal ?? 400;
-  const frame = sunFrameFraction(focal, at.sunRad * 2);
+  const crop = s.cropFactor ?? 1;
+  const frame = sunFrameFraction(focal, at.sunRad * 2, 24 / crop);
   const phase = eclipsePhase(at.obsc, t, ev, ev.kind);
   const warnings = [];
   if (totality && filter.density > 0) {
@@ -561,6 +630,7 @@ computed('ecView', ['eclipses', 'ecIdx', 'ecPos', 'ecBase', 'ecFilter', 'ecFocal
     ...solved,
     framePct: Math.round(frame * 1000) / 10,
     frameMm: Math.round(focal * Math.tan(at.sunRad * 2 * (Math.PI / 180)) * 100) / 100,
+    crop,
     ambientEv: ambient,
     ambientShutter: ambSnap.label,
     ambientIso: ambIso,
@@ -673,6 +743,93 @@ computed('sceneView', ['scene'], (s) => {
   };
 });
 
+// === Gear & settings ===
+
+/** Nearest F_STOPS rung to a target aperture, by stop distance — same
+ *  matching shape as isoForShutter/astroIso's ladder snaps. */
+const nearestFStop = (target) =>
+  F_STOPS.reduce((best, f) => (Math.abs(Math.log2(f / target)) < Math.abs(Math.log2(best / target)) ? f : best));
+
+computed('cropFactor', ['prefSensorFormat'], (s) =>
+  SENSOR_FORMATS.find((f) => f.key === (s.prefSensorFormat ?? 'ff'))?.crop ?? 1);
+
+computed('sensorFormatLabel', ['prefSensorFormat'], (s) =>
+  SENSOR_FORMATS.find((f) => f.key === (s.prefSensorFormat ?? 'ff'))?.label ?? 'Full-frame');
+
+computed('cocLabel', ['cropFactor'], (s) => (Math.round((0.03 / (s.cropFactor ?? 1)) * 1000) / 1000).toString());
+
+computed('lensEnv', ['prefLenses'], (s) => lensEnvelope(s.prefLenses));
+
+computed('lensListView', ['prefLenses'], (s) =>
+  (s.prefLenses ?? []).map((l) => ({ ...l, label: lensLabel(l) })));
+
+/** The wide/normal slider (DOF + Night sky share `focal`): widened to the
+ *  kit's own range only when that kit actually reaches into this end of
+ *  the spectrum — an all-tele bag shouldn't collapse this slider's range
+ *  to something you can never use it for. */
+computed('wideFocalBounds', ['lensEnv'], (s) =>
+  (s.lensEnv && s.lensEnv.min <= 85) ? s.lensEnv : { min: 14, max: 85 });
+
+/** The eclipse lens slider, same idea from the tele end. */
+computed('teleFocalBounds', ['lensEnv'], (s) =>
+  (s.lensEnv && s.lensEnv.max >= 100) ? s.lensEnv : { min: 20, max: 800 });
+
+/** The fastest aperture the owned kit can actually deliver at the DOF/
+ *  night slider's current focal length — feeds the Max bokeh preset. */
+computed('gearFastestN', ['prefLenses', 'focal'], (s) =>
+  fastestApertureAt(s.prefLenses, s.focal ?? 20));
+
+computed('bokehPresetDesc', ['gearFastestN'], (s) =>
+  s.gearFastestN != null
+    ? `f/${nearestFStop(s.gearFastestN)} wide open — your fastest, at this focal length`
+    : 'f/1.8 wide open — melted background');
+
+computed('isolatedMeter', ['prefMeterMode'], (s) => (s.prefMeterMode ?? 'isolated') === 'isolated');
+
+/** Whether the Photo/Live detail panels should be reachable right now:
+ *  Daylight only in the old integrated layout (unchanged behavior), any
+ *  shooting mode (not Settings) once the meter is its own isolated bar. */
+computed('showPhotoPanel', ['mode', 'lightTab', 'isolatedMeter'], (s) =>
+  s.lightTab === 'photo' && (s.isolatedMeter ? s.mode !== 'settings' : s.mode === 'day'));
+
+computed('showLivePanel', ['mode', 'lightTab', 'isolatedMeter'], (s) =>
+  s.lightTab === 'live' && (s.isolatedMeter ? s.mode !== 'settings' : s.mode === 'day'));
+
+// === Light meter (isolated bar) ===
+
+/**
+ * "How much light is there right now", on the shared 0–16 scale, for
+ * whichever mode is on screen. Eclipse mode reads the actual ambient —
+ * the daylight the moon has left you — rather than the wildly different
+ * filtered-disc scale; the other two modes already share one EV model
+ * regardless of mode (Night just reads very low on it).
+ */
+computed('meterEV', ['exposure', 'ecView', 'mode'], (s) => {
+  if (s.mode === 'eclipse' && s.ecView) return s.ecView.ambientEv;
+  return s.exposure?.ev ?? null;
+});
+
+computed('meterBrightPct', ['meterEV'], (s) =>
+  s.meterEV == null ? 0 : Math.max(0, Math.min(100, (s.meterEV / 16) * 100)));
+
+/**
+ * Warmth score (0–1) for whichever source is active: the manual dial
+ * while dragging it yourself, a measured photo/live reading while one
+ * is loaded on that tab, otherwise the sun-elevation model — same
+ * priority order `exposure`/`meteredEV` already use for brightness.
+ */
+computed('meterWarmth', ['lightTab', 'manualWarmth', 'scene', 'live', 'sun', 'cond'], (s) => {
+  if (s.lightTab === 'manual') return s.manualWarmth ?? 0.5;
+  if (s.lightTab === 'photo' && s.scene?.markers) return measuredWarmth(s.scene.cls, s.scene.markers.warmth);
+  if (s.lightTab === 'live' && s.live?.warmth != null) return measuredWarmth(s.live.cls, s.live.warmth);
+  if (!s.sun) return 0.5;
+  return lightWarmth(s.sun.elev, s.cond?.penalty ?? 0);
+});
+
+computed('meterWarmPct', ['meterWarmth'], (s) => (s.meterWarmth ?? 0.5) * 100);
+
+computed('meterWarmLabel', ['meterWarmth'], (s) => warmthKelvinLabel(s.meterWarmth ?? 0.5));
+
 // === Presets & auto-solve ===
 
 const PRESET_APERTURE = { bokeh: 1.8, deep: 11 };
@@ -684,8 +841,14 @@ const currentEV = () =>
   appState.meteredEV ?? sceneEV(appState.sun?.elev ?? 30, appState.cond?.penalty ?? 0);
 
 const applyPreset = (kind) => {
-  const N = PRESET_APERTURE[kind];
+  let N = PRESET_APERTURE[kind];
   if (!N) return;
+  // Max bokeh means "wide open" — with lenses on file, that's the
+  // fastest your own kit can actually hit at the current focal length,
+  // not a hardcoded f/1.8 that might be faster than anything you own.
+  if (kind === 'bokeh' && appState.gearFastestN != null) {
+    N = nearestFStop(appState.gearFastestN);
+  }
   setValue('apertureIdx', F_STOPS.indexOf(N));
   setValue('isoIdx', ISOS.indexOf(pickIso(currentEV(), N)));
 };
@@ -937,8 +1100,11 @@ defineFn('setTab', (_el, _state, _delta, value) => {
   if (value === 'auto') setValue('meteredEV', null);
   else if (value === 'photo') setValue('meteredEV', appState.scene?.ev ?? null);
   else if (value === 'manual') {
-    // Seed the dial from whatever EV is currently active.
+    // Seed both dials from whatever's currently active, the first time
+    // each is touched — after that a manual value is a deliberate choice
+    // and switching tabs away and back shouldn't quietly overwrite it.
     if (appState.manualEV == null) setValue('manualEV', appState.exposure?.ev ?? 12);
+    if (appState.manualWarmth == null) setValue('manualWarmth', appState.meterWarmth ?? 0.5);
     setValue('meteredEV', appState.manualEV ?? appState.exposure?.ev ?? 12);
   }
   spektrum.tick();
@@ -974,6 +1140,16 @@ defineFn('applyManualEV', (el) => {
   setValue('meteredEV', v);
   spektrum.tick();
   autoSolve();
+  saveUi();
+});
+
+/** The isolated meter bar's warmth thermometer, dragged directly —
+ *  same read-the-element-directly reasoning as applyManualEV. Doesn't
+ *  feed exposure math, just the readout and the Kelvin label. */
+defineFn('applyManualWarmth', (el) => {
+  const v = parseFloat(el?.value);
+  if (!Number.isFinite(v)) return;
+  setValue('manualWarmth', v);
   saveUi();
 });
 
@@ -1083,7 +1259,7 @@ const liveAnalyze = () => {
   ev = ev ?? SCENES[cls].ev;
   const prev = appState.live;
   if (!prev || prev.ev !== ev || prev.cls !== cls) {
-    setValue('live', { ev, cls, measured });
+    setValue('live', { ev, cls, measured, warmth: markers.warmth });
   }
 };
 
@@ -1245,6 +1421,73 @@ const syncEcTimer = () => {
 
 watch(['mode'], syncEcTimer);
 
+// --- Settings: gear & defaults ---
+
+defineFn('setSensorFormat', (_el, _state, _delta, value) => setValue('prefSensorFormat', value));
+
+defineFn('addLens', () => {
+  const r = spektrum.refs;
+  const minMm = Math.round(parseFloat(r.lensMinMm?.value));
+  const maxMmRaw = parseFloat(r.lensMaxMm?.value);
+  const maxMm = Number.isFinite(maxMmRaw) ? Math.round(maxMmRaw) : minMm;
+  const minN = parseFloat(r.lensMinN?.value);
+  const maxNRaw = parseFloat(r.lensMaxN?.value);
+  const maxN = Number.isFinite(maxNRaw) ? maxNRaw : minN;
+  if (![minMm, maxMm, minN, maxN].every(Number.isFinite)) return;
+  if (minMm <= 0 || maxMm < minMm || minN <= 0 || maxN < minN) return;
+  const lens = {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    minMm, maxMm, minN: Math.round(minN * 10) / 10, maxN: Math.round(maxN * 10) / 10,
+  };
+  setValue('prefLenses', [...(appState.prefLenses ?? []), lens]);
+  ['lensMinMm', 'lensMaxMm', 'lensMinN', 'lensMaxN'].forEach((k) => { if (r[k]) r[k].value = ''; });
+  spektrum.tick();
+});
+
+/** A data-each clone's data-value is rewritten to a dotted state path
+ *  (e.g. "lensListView.2.id"), not resolved to the value it points at —
+ *  resolve it the same way the template engine's own path lookups do. */
+const resolvePath = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), appState);
+
+defineFn('removeLens', (_el, _state, _delta, value) => {
+  const id = typeof value === 'string' ? resolvePath(value) : value;
+  setValue('prefLenses', (appState.prefLenses ?? []).filter((l) => l.id !== id));
+});
+
+defineFn('setPrefLightTab', (_el, _state, _delta, value) =>
+  setValue('prefDefaultLightTab', value === 'none' ? null : value));
+
+defineFn('setPrefMode', (_el, _state, _delta, value) =>
+  setValue('prefOpeningMode', value === 'none' ? null : value));
+
+defineFn('setMeterMode', (_el, _state, _delta, value) => setValue('prefMeterMode', value));
+
+// Every settings field persists the same way, whether it changed via a
+// two-way data-model (brand/model text, sensor-format select) or one of
+// the defineFns above (lenses, defaults, meter style).
+watch(
+  ['prefBodyBrand', 'prefBodyModel', 'prefSensorFormat', 'prefLenses',
+    'prefDefaultLightTab', 'prefOpeningMode', 'prefMeterMode'],
+  savePrefs,
+);
+
+// Gear changing the usable focal range shouldn't strand a slider outside
+// it — clamp back in, same spirit as any other derived-bounds update.
+watch(['wideFocalBounds'], () => {
+  const b = appState.wideFocalBounds;
+  const f = appState.focal ?? 20;
+  if (!b) return;
+  if (f < b.min) setValue('focal', b.min);
+  else if (f > b.max) setValue('focal', b.max);
+});
+watch(['teleFocalBounds'], () => {
+  const b = appState.teleFocalBounds;
+  const f = appState.ecFocal ?? 400;
+  if (!b) return;
+  if (f < b.min) setValue('ecFocal', b.min);
+  else if (f > b.max) setValue('ecFocal', b.max);
+});
+
 defineFn('retryWx', () => refetchWx?.());
 
 // === Watches ===
@@ -1349,6 +1592,17 @@ const paintMeter = () => {
 };
 watch(['exposure', 'live'], paintMeter);
 
+// The isolated meter bar's two thermometers fill by one CSS custom
+// property each — height on the vertical (desktop) layout, width on the
+// horizontal (mobile) one; the CSS decides which axis it means.
+const paintMeterBar = () => {
+  const bright = spektrum.refs.meterBrightFill;
+  const warm = spektrum.refs.meterWarmFill;
+  if (bright) bright.style.setProperty('--pct', `${appState.meterBrightPct ?? 0}%`);
+  if (warm) warm.style.setProperty('--pct', `${appState.meterWarmPct ?? 50}%`);
+};
+watch(['meterBrightPct', 'meterWarmPct'], paintMeterBar);
+
 // Shutter speed draws the preview's moving lights out into streaks —
 // the third leg of the exposure triangle next to blur (--bk) and grain.
 const paintStreak = () => {
@@ -1373,7 +1627,7 @@ watch(['astro'], paintCore);
 // obscuration, and the compass arrow points where to stand looking.
 const paintEclipse = () => {
   const v = appState.ecView;
-  const { ecMoon, ecSky, ecArrow, ecFrameSun } = spektrum.refs;
+  const { ecMoon, ecSky, ecArrow, ecFrameSun, ecFrameCrop } = spektrum.refs;
   if (!v) return;
   if (ecMoon) {
     ecMoon.setAttribute('cx', v.mx.toFixed(4));
@@ -1387,8 +1641,25 @@ const paintEclipse = () => {
     ecSky.style.setProperty('--obsc', v.obsc.toFixed(3));
   }
   if (ecArrow) ecArrow.style.transform = `rotate(${v.sunAz - 90}deg)`;
-  // Sun disc drawn to scale inside a 36 × 24 mm frame.
+  // Sun disc drawn to scale inside a 36 × 24 mm full-frame reference box.
   if (ecFrameSun) ecFrameSun.setAttribute('r', Math.max(0.06, v.frameMm / 2).toFixed(3));
+  // A smaller sensor sees less of that same box — draw its actual crop
+  // as an inner rectangle so "more of the frame" reads as a picture, not
+  // just a percentage. Hidden at full-frame, where it'd exactly overlap.
+  if (ecFrameCrop) {
+    const crop = v.crop ?? 1;
+    if (crop <= 1.001) {
+      ecFrameCrop.style.display = 'none';
+    } else {
+      const w = 36 / crop;
+      const h = 24 / crop;
+      ecFrameCrop.style.display = '';
+      ecFrameCrop.setAttribute('x', ((36 - w) / 2).toFixed(2));
+      ecFrameCrop.setAttribute('y', ((24 - h) / 2).toFixed(2));
+      ecFrameCrop.setAttribute('width', w.toFixed(2));
+      ecFrameCrop.setAttribute('height', h.toFixed(2));
+    }
+  }
 };
 watch(['ecView'], paintEclipse);
 
@@ -1434,9 +1705,10 @@ paintStreak();
 paintDof();
 paintCore();
 paintEclipse();
+paintMeterBar();
 syncEcTimer();
 // Persist layout choices whenever they change (also covers boot defaults).
-watch(['mode', 'lightTab', 'manualEV', 'manualCls', 'ecFocal', 'ecFilter'], saveUi);
+watch(['mode', 'lightTab', 'manualEV', 'manualCls', 'manualWarmth', 'ecFocal', 'ecFilter'], saveUi);
 restoreScenePreview(restoredScene);
 refreshLp(); // restored place doesn't fire the place watch
 refreshEclipses();

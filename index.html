@@ -23,6 +23,7 @@
     <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
   </div>
 
+  <div class="layout">
   <main class="card" data-cloak data-ref="card">
     <header class="hero">
       <div class="hero-row">
@@ -31,6 +32,7 @@
       <p class="tag" data-if="mode === 'day'">the right settings for your light, instantly.</p>
       <p class="tag" data-if="mode === 'night'">tonight's sky, and how to shoot it.</p>
       <p class="tag" data-if="mode === 'eclipse'">the sun, half eaten — and what to bring.</p>
+      <p class="tag" data-if="mode === 'settings'">your gear, your defaults.</p>
     </header>
 
     <nav class="mode-tabs" aria-label="Mode">
@@ -40,6 +42,8 @@
         :aria-pressed="mode === 'night'" data-action="click" data-fn="setMode" data-value="night">🌌 Night sky</button>
       <button type="button" class="mtab" :class="{active: mode === 'eclipse'}"
         :aria-pressed="mode === 'eclipse'" data-action="click" data-fn="setMode" data-value="eclipse">🌘 Eclipse</button>
+      <button type="button" class="mtab" :class="{active: mode === 'settings'}"
+        :aria-pressed="mode === 'settings'" data-action="click" data-fn="setMode" data-value="settings">⚙️ Settings</button>
     </nav>
 
     <!-- Location: compact pill; tap to edit -->
@@ -89,8 +93,10 @@
       </button>
     </div>
 
-    <!-- Shared light meter: whatever source feeds it, the needle shows it -->
-    <div class="meter-wrap" aria-label="Light meter" data-if="mode === 'day'">
+    <!-- Shared light meter: whatever source feeds it, the needle shows it.
+         Integrated (old) style only — the isolated bar replaces this
+         entirely, see the sidebar outside .card. -->
+    <div class="meter-wrap" aria-label="Light meter" data-if="mode === 'day' && !isolatedMeter">
       <svg class="meter" viewBox="0 0 200 114" role="img">
         <path class="band" d="M 17.28 89.41 A 84 84 0 0 1 60.56 29.83" stroke="#5b48b7" />
         <path class="band" d="M 60.56 29.83 A 84 84 0 0 1 94.14 20.21" stroke="#a3742c" />
@@ -122,8 +128,8 @@
       </div>
     </div>
 
-    <!-- Light source tabs -->
-    <nav class="light-tabs" data-if="mode === 'day'" aria-label="Light source">
+    <!-- Light source tabs — integrated (old) style only -->
+    <nav class="light-tabs" data-if="mode === 'day' && !isolatedMeter" aria-label="Light source">
       <button type="button" class="ltab" :class="{active: lightTab === 'auto'}"
         :aria-pressed="lightTab === 'auto'" data-action="click" data-fn="setTab" data-value="auto">📍 Here &amp; now</button>
       <button type="button" class="ltab" :class="{active: lightTab === 'photo'}"
@@ -172,8 +178,10 @@
     </section>
 
     <!-- Photo light check -->
-    <!-- Photo panel -->
-    <section class="scene-sec" data-if="mode === 'day' && lightTab === 'photo'">
+    <!-- Photo panel — reachable from every shooting mode once the meter
+         is isolated (its source picker lives outside the card), Daylight
+         only in the old integrated layout. -->
+    <section class="scene-sec" data-if="showPhotoPanel">
       <header class="sec-head">
         <h2>Photo check</h2>
         <span class="sec-sub" data-if="sceneView && sceneView.exif">measured · EXIF + render</span>
@@ -217,8 +225,8 @@
       </div>
     </section>
 
-    <!-- Live viewfinder panel -->
-    <section class="scene-sec" data-if="mode === 'day' && lightTab === 'live'">
+    <!-- Live viewfinder panel — same reach as the photo panel above -->
+    <section class="scene-sec" data-if="showLivePanel">
       <header class="sec-head">
         <h2>Live meter</h2>
         <span class="sec-sub" data-if="live && live.measured">measured from the sensor</span>
@@ -242,8 +250,9 @@
       </div>
     </section>
 
-    <!-- Manual light panel -->
-    <section class="scene-sec manual-sec" data-if="mode === 'day' && lightTab === 'manual'">
+    <!-- Manual light panel — integrated (old) style only; isolated mode
+         drags the brightness/warmth thermometers themselves instead. -->
+    <section class="scene-sec manual-sec" data-if="mode === 'day' && lightTab === 'manual' && !isolatedMeter">
       <header class="sec-head">
         <h2>Set the light</h2>
         <span class="sec-sub">your call</span>
@@ -272,7 +281,7 @@
       <div class="presets">
         <button type="button" class="preset" :class="{active: preset === 'bokeh'}" data-action="click" data-fn="presetBokeh">
           <span class="preset-name">✨ Max bokeh</span>
-          <span class="preset-desc">f/1.8 wide open — melted background</span>
+          <span class="preset-desc">{{bokehPresetDesc}}</span>
         </button>
         <button type="button" class="preset" :class="{active: preset === 'deep'}" data-action="click" data-fn="presetDeep">
           <span class="preset-name">🏔️ Deep focus</span>
@@ -329,15 +338,15 @@
     <section class="dof-sec" data-if="mode === 'day' && lightTab === 'manual' && moreOpen">
       <header class="sec-head">
         <h2>Focus &amp; depth</h2>
-        <span class="sec-sub">full-frame · CoC 0.03mm</span>
+        <span class="sec-sub">{{sensorFormatLabel}} · CoC {{cocLabel}}mm</span>
       </header>
       <div class="ctl">
         <div class="ctl-head">
           <label for="dofFocal">Lens focal length</label>
           <span class="ctl-val">{{focal}}mm</span>
         </div>
-        <input id="dofFocal" type="range" min="14" max="85" step="1" data-model="focal.number">
-        <div class="ctl-scale"><span>14mm · wide</span><span>85mm · portrait</span></div>
+        <input id="dofFocal" type="range" :min="wideFocalBounds.min" :max="wideFocalBounds.max" step="1" data-model="focal.number">
+        <div class="ctl-scale"><span>{{wideFocalBounds.min}}mm · wide</span><span>{{wideFocalBounds.max}}mm · portrait</span></div>
       </div>
       <div class="ctl">
         <div class="ctl-head">
@@ -406,8 +415,8 @@
           <label for="focal">Lens focal length</label>
           <span class="ctl-val">{{focal}}mm</span>
         </div>
-        <input id="focal" type="range" min="14" max="85" step="1" data-model="focal.number">
-        <div class="ctl-scale"><span>14mm · wide sky</span><span>85mm · tight frame</span></div>
+        <input id="focal" type="range" :min="wideFocalBounds.min" :max="wideFocalBounds.max" step="1" data-model="focal.number">
+        <div class="ctl-scale"><span>{{wideFocalBounds.min}}mm · wide sky</span><span>{{wideFocalBounds.max}}mm · tight frame</span></div>
       </div>
 
       <div class="astro-result">
@@ -546,18 +555,20 @@
           <label for="ecFocal">Lens focal length</label>
           <span class="ctl-val">{{ecFocal}}mm</span>
         </div>
-        <input id="ecFocal" type="range" min="20" max="800" step="10" data-model="ecFocal.number">
-        <div class="ctl-scale"><span>20mm · the whole scene</span><span>800mm · just the disc</span></div>
+        <input id="ecFocal" type="range" :min="teleFocalBounds.min" :max="teleFocalBounds.max" step="10" data-model="ecFocal.number">
+        <div class="ctl-scale"><span>{{teleFocalBounds.min}}mm · the whole scene</span><span>{{teleFocalBounds.max}}mm · just the disc</span></div>
       </div>
 
       <div class="ec-frame" data-if="ecView">
         <svg class="ec-frame-svg" viewBox="0 0 36 24" aria-hidden="true">
           <rect x="0.5" y="0.5" width="35" height="23" rx="1.5" class="ec-frame-box" />
+          <rect class="ec-frame-crop" data-ref="ecFrameCrop" x="0.5" y="0.5" width="35" height="23" rx="1" />
           <circle cx="18" cy="12" r="0.5" class="ec-frame-sun" data-ref="ecFrameSun" />
         </svg>
         <p class="ec-frame-note">
-          At {{ecFocal}}mm the sun lands {{ecView.frameMm}}mm across on a full-frame sensor —
-          {{ecView.framePct}}% of the frame height.
+          At {{ecFocal}}mm the sun lands {{ecView.frameMm}}mm across —
+          {{ecView.framePct}}% of the {{sensorFormatLabel}} frame height.
+          <span data-if="cropFactor !== 1">The inner box is your actual sensor against a full-frame reference.</span>
         </p>
       </div>
 
@@ -585,7 +596,174 @@
       </p>
     </section>
 
+    <!-- Settings -->
+    <section class="settings" data-if="mode === 'settings'">
+      <header class="sec-head"><h2>Camera body</h2></header>
+      <div class="settings-row">
+        <select class="settings-select" data-model="prefBodyBrand" aria-label="Camera brand">
+          <option value="">Brand…</option>
+          <option>Sony</option>
+          <option>Canon</option>
+          <option>Nikon</option>
+          <option>Fujifilm</option>
+          <option>Panasonic / Lumix</option>
+          <option>OM System / Olympus</option>
+          <option>Leica</option>
+          <option>Pentax</option>
+          <option>Other</option>
+        </select>
+        <input type="text" class="search-input" data-model="prefBodyModel.trim"
+          placeholder="Model — A7 IV, R6 II, Z6 III…" aria-label="Camera model">
+      </div>
+      <div class="chips" role="group" aria-label="Sensor format">
+        <button type="button" class="chip" :class="{active: prefSensorFormat === 'ff'}"
+          data-action="click" data-fn="setSensorFormat" data-value="ff">Full-frame</button>
+        <button type="button" class="chip" :class="{active: prefSensorFormat === 'aps-c'}"
+          data-action="click" data-fn="setSensorFormat" data-value="aps-c">APS-C</button>
+        <button type="button" class="chip" :class="{active: prefSensorFormat === 'aps-c-canon'}"
+          data-action="click" data-fn="setSensorFormat" data-value="aps-c-canon">APS-C (Canon)</button>
+        <button type="button" class="chip" :class="{active: prefSensorFormat === 'mft'}"
+          data-action="click" data-fn="setSensorFormat" data-value="mft">Micro 4/3</button>
+        <button type="button" class="chip" :class="{active: prefSensorFormat === 'medium'}"
+          data-action="click" data-fn="setSensorFormat" data-value="medium">Medium format</button>
+        <button type="button" class="chip" :class="{active: prefSensorFormat === '1inch'}"
+          data-action="click" data-fn="setSensorFormat" data-value="1inch">1-inch</button>
+      </div>
+      <p class="settings-note">
+        Sets the crop factor ({{cropFactor}}×) behind depth of field, the night-sky trail limit and
+        the eclipse frame-fill — every "% of the frame" number in the app is against this.
+      </p>
+
+      <header class="sec-head settings-subhead">
+        <h2>Lenses</h2>
+        <span class="sec-sub" data-if="lensListView.length">{{lensListView.length}} in the bag</span>
+      </header>
+      <!-- data-as is "lensEntry", not "lens": data-each rewrites that
+           identifier wherever it appears as a whole word in this clone's
+           text AND attributes — including inside hyphenated class names
+           like "lens-card" ("lens" is word-bounded by the hyphen) — so a
+           shorter data-as here would silently mangle every lens-* class. -->
+      <ul class="lens-list" data-if="lensListView.length" data-each="lensListView" data-as="lensEntry">
+        <li class="lens-card">
+          <span class="lens-label">{{lensEntry.label}}</span>
+          <button type="button" class="lens-remove" data-action="click" data-fn="removeLens"
+            data-value="lensEntry.id" aria-label="Remove this lens">✕</button>
+        </li>
+      </ul>
+      <p class="settings-hint" data-if="!lensListView.length">
+        Nothing on file yet — the focal sliders and Max bokeh preset use sensible defaults until you add one.
+      </p>
+      <div class="lens-form">
+        <div class="lens-form-row">
+          <label class="lens-form-label">
+            <span>Focal, mm</span>
+            <span class="lens-form-inputs">
+              <input type="number" inputmode="numeric" min="1" max="2000" placeholder="24" data-ref="lensMinMm" class="lens-form-input">
+              <span class="lens-form-dash">–</span>
+              <input type="number" inputmode="numeric" min="1" max="2000" placeholder="70 (or same for a prime)" data-ref="lensMaxMm" class="lens-form-input lens-form-input-wide">
+            </span>
+          </label>
+          <label class="lens-form-label">
+            <span>Aperture, f/</span>
+            <span class="lens-form-inputs">
+              <input type="number" inputmode="decimal" step="0.1" min="0.5" max="64" placeholder="2.8" data-ref="lensMinN" class="lens-form-input">
+              <span class="lens-form-dash">–</span>
+              <input type="number" inputmode="decimal" step="0.1" min="0.5" max="64" placeholder="2.8" data-ref="lensMaxN" class="lens-form-input">
+            </span>
+          </label>
+        </div>
+        <button type="button" class="lens-add" data-action="click" data-fn="addLens">+ Add this lens</button>
+      </div>
+
+      <header class="sec-head settings-subhead"><h2>Defaults</h2></header>
+      <p class="settings-note settings-note-top">Pin what the app opens to — leave on Auto to just keep resuming wherever you last left it.</p>
+      <div class="chips" role="group" aria-label="Default light source">
+        <button type="button" class="chip" :class="{active: prefDefaultLightTab === null}"
+          data-action="click" data-fn="setPrefLightTab" data-value="none">Auto</button>
+        <button type="button" class="chip" :class="{active: prefDefaultLightTab === 'auto'}"
+          data-action="click" data-fn="setPrefLightTab" data-value="auto">📍 Here &amp; now</button>
+        <button type="button" class="chip" :class="{active: prefDefaultLightTab === 'photo'}"
+          data-action="click" data-fn="setPrefLightTab" data-value="photo">📸 Photo</button>
+        <button type="button" class="chip" :class="{active: prefDefaultLightTab === 'live'}"
+          data-action="click" data-fn="setPrefLightTab" data-value="live">🎥 Live</button>
+        <button type="button" class="chip" :class="{active: prefDefaultLightTab === 'manual'}"
+          data-action="click" data-fn="setPrefLightTab" data-value="manual">✋ Manual</button>
+      </div>
+      <div class="chips" role="group" aria-label="Opening tab">
+        <button type="button" class="chip" :class="{active: prefOpeningMode === null}"
+          data-action="click" data-fn="setPrefMode" data-value="none">Auto</button>
+        <button type="button" class="chip" :class="{active: prefOpeningMode === 'day'}"
+          data-action="click" data-fn="setPrefMode" data-value="day">☀️ Daylight</button>
+        <button type="button" class="chip" :class="{active: prefOpeningMode === 'night'}"
+          data-action="click" data-fn="setPrefMode" data-value="night">🌌 Night sky</button>
+        <button type="button" class="chip" :class="{active: prefOpeningMode === 'eclipse'}"
+          data-action="click" data-fn="setPrefMode" data-value="eclipse">🌘 Eclipse</button>
+      </div>
+
+      <header class="sec-head settings-subhead"><h2>Light meter</h2></header>
+      <div class="presets">
+        <button type="button" class="preset" :class="{active: prefMeterMode === 'isolated'}"
+          data-action="click" data-fn="setMeterMode" data-value="isolated">
+          <span class="preset-name">🌡️ Isolated (new)</span>
+          <span class="preset-desc">one bar, every mode — brightness, warmth and source together</span>
+        </button>
+        <button type="button" class="preset" :class="{active: prefMeterMode === 'integrated'}"
+          data-action="click" data-fn="setMeterMode" data-value="integrated">
+          <span class="preset-name">🕹️ Integrated (old)</span>
+          <span class="preset-desc">the analog dial and light-source tabs, Daylight only</span>
+        </button>
+      </div>
+    </section>
+
   </main>
+
+  <!-- Isolated light meter: brightness + warmth + where the reading
+       comes from, in one persistent bar reachable from every shooting
+       mode — replaces the dial/light-tabs/meter-read entirely when
+       active (see Settings → light meter style). -->
+  <aside class="meter-sidebar" data-if="isolatedMeter && mode !== 'settings'" aria-label="Light meter">
+    <div class="meter-seg meter-bright">
+      <div class="meter-gauge">
+        <span class="meter-seg-icon">🕯️</span>
+        <div class="meter-track meter-track-bright">
+          <div class="meter-fill" data-ref="meterBrightFill" data-if="lightTab !== 'manual'"></div>
+          <div class="meter-slider-wrap" data-if="lightTab === 'manual'">
+            <input class="meter-slider meter-slider-bright" type="range" min="0" max="16" step="0.25"
+              data-model="manualEV.number" data-action="input" data-fn="applyManualEV" aria-label="Brightness (EV)">
+          </div>
+        </div>
+        <span class="meter-seg-icon">☀️</span>
+      </div>
+      <span class="meter-val" data-if="meterEV !== null">{{meterEV}}<small>EV</small></span>
+    </div>
+
+    <div class="meter-seg meter-warm">
+      <div class="meter-gauge">
+        <span class="meter-seg-icon">💡</span>
+        <div class="meter-track meter-track-warm">
+          <div class="meter-fill meter-fill-warm" data-ref="meterWarmFill" data-if="lightTab !== 'manual'"></div>
+          <div class="meter-slider-wrap" data-if="lightTab === 'manual'">
+            <input class="meter-slider meter-slider-warm" type="range" min="0" max="1" step="0.01"
+              data-model="manualWarmth.number" data-action="input" data-fn="applyManualWarmth" aria-label="Color warmth">
+          </div>
+        </div>
+        <span class="meter-seg-icon">🔥</span>
+      </div>
+      <span class="meter-val meter-val-warm">{{meterWarmLabel}}</span>
+    </div>
+
+    <div class="meter-seg meter-source" role="group" aria-label="Light source">
+      <button type="button" class="msrc" :class="{active: lightTab === 'auto'}" :aria-pressed="lightTab === 'auto'"
+        data-action="click" data-fn="setTab" data-value="auto" aria-label="Here & now" title="Here & now">📍</button>
+      <button type="button" class="msrc" :class="{active: lightTab === 'photo'}" :aria-pressed="lightTab === 'photo'"
+        data-action="click" data-fn="setTab" data-value="photo" aria-label="Photo" title="Photo">📸</button>
+      <button type="button" class="msrc" :class="{active: lightTab === 'live'}" :aria-pressed="lightTab === 'live'"
+        data-action="click" data-fn="setTab" data-value="live" aria-label="Live" title="Live">🎥</button>
+      <button type="button" class="msrc" :class="{active: lightTab === 'manual'}" :aria-pressed="lightTab === 'manual'"
+        data-action="click" data-fn="setTab" data-value="manual" aria-label="Manual" title="Manual">✋</button>
+    </div>
+  </aside>
+  </div>
 
   <!-- Fixed answer bar: the app's output, always in reach. Outside the
        card — its backdrop-filter would trap position:fixed descendants. -->
