@@ -57,11 +57,55 @@ sliders and one-tap presets for maximum or minimum bokeh.
    core rides — visibility window, peak altitude and compass direction
    (or an honest "stays too low here" at high latitudes).
 
-A **Daylight / Night sky / Eclipse** tab row switches what the app is
-answering; inside Daylight, a second row picks where the light reading
-comes from (here & now, a photo, the live viewfinder, or your own call).
-The chosen tabs, lens and filter — and the last photo analysis — are
-remembered across visits.
+A camera-style **mode dial** next to the logo switches what the app is
+answering — Daylight, Night sky, Eclipse, Settings sit at fixed points
+around the rim, and a red needle turns to point at whichever is active,
+always taking the shortest way round. Tap a rim icon to turn the dial
+there. The chosen mode, lens and filter — and the last photo analysis —
+are remembered across visits.
+
+### Light meter: integrated or isolated
+
+Where the light reading comes from — here & now, a photo, the live
+viewfinder, or your own call — is a single choice, but there are two
+different UIs for making it, picked in Settings → light meter style:
+
+- **Integrated (old)**: the original analog dial and light-source tabs,
+  Daylight only, exactly as above.
+- **Isolated (new, default)**: a single meter bar — a slim vertical
+  strip alongside the card, at every viewport width, not a boxed panel
+  of its own — present on every shooting mode, not just Daylight. It
+  has three parts: a brightness thermometer (0–16 EV, candle to
+  blazing sun), a warmth thermometer (artificial light at the bottom,
+  cool daylight through the middle, golden-hour warm at the top —
+  modeled from sun elevation and cloud when there's no photo to
+  measure it from, or read straight from a photo/live capture's own
+  pixels when there is), and the same four source buttons as the
+  light-tabs. Pick **Manual** and the two thermometers become sliders
+  you drag yourself, their knurled knob thumbs styled after a real
+  focus or aperture ring — the app's own vertical-slider trick doubles
+  as the readout, no separate panel needed. Photo and Live still open
+  their detail panels (upload, thumbnail, camera preview) wherever you
+  are, not just
+  Daylight, since the bar itself is now the thing choosing the source.
+
+### Settings
+
+- **Camera body** — brand, model (free text) and sensor format. The
+  format sets a crop factor that runs through the whole app: the
+  circle of confusion behind depth of field, the night-sky 500-rule
+  trail limit, and how much of the frame the eclipse's sun actually
+  fills — every "% of the frame" number in the app is against this.
+- **Lenses** — add what's in the bag (focal range, aperture range;
+  leave both ends the same for a prime). With lenses on file, the DOF/
+  night-sky and eclipse focal sliders widen to the kit's own range
+  where it reaches that far, and **Max bokeh** solves for the fastest
+  aperture your lenses can actually deliver at the current focal
+  length — interpolated across a zoom's variable aperture — instead of
+  a flat f/1.8.
+- **Defaults** — pin a light source and an opening tab so the app
+  always starts there, instead of resuming wherever the last visit
+  left off.
 
 BokehBokeh is an **installable PWA**: add it to your home screen and it
 keeps working offline in the field — cached app shell, your last

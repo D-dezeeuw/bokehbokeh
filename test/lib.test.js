@@ -15,6 +15,8 @@ import {
   sunPosition, moonPosition, ttMs, deltaT, circleOverlap, eclipseAt, nextEclipses,
   airmass, extinctionStops, solarDiscEV, eclipseAmbientEV, sunFrameFraction,
   eclipsePhase, SOLAR_FILTERS, localClock, fmtCountdown,
+  lightWarmth, warmthFromRatio, measuredWarmth, warmthKelvinLabel,
+  SENSOR_FORMATS, CAMERA_BRANDS, lensEnvelope, fastestApertureAt, lensLabel,
 } from '../lib.js';
 
 /** Build a solid-color ImageData-shaped object. */
@@ -385,6 +387,15 @@ test('fmtDist picks sensible units', () => {
   assert.equal(fmtDist(Infinity), '∞');
 });
 
+test('dofCalc: a smaller sensor (smaller coc/frameMm) reads a tighter blur circle', () => {
+  const ff = dofCalc(50, 1.8, 3); // full-frame defaults
+  const mft = dofCalc(50, 1.8, 3, 0.03 / 2, 24 / 2); // MFT crop 2×
+  // Same physical focal length/aperture/distance: the geometric blur disc
+  // is identical, but expressed against half the frame height it reads
+  // as roughly double the percentage.
+  assert.ok(Math.abs(mft.blurPct - ff.blurPct * 2) < 0.5, `${mft.blurPct} vs ${ff.blurPct}`);
+});
+
 test('meterAngle maps the EV range onto the dial and clamps the ends', () => {
   assert.equal(meterAngle(-2), -80);
   assert.equal(meterAngle(8), 0);
@@ -552,6 +563,85 @@ test('clock and countdown formatting', () => {
   assert.equal(fmtCountdown(3 * 3600000 + 12 * 60000), '3h 12m');
   assert.equal(fmtCountdown(9 * 60000 + 40000), '9m 40s');
   assert.equal(fmtCountdown(-500), '0m 00s');
+});
+
+// === Light warmth ===
+
+test('lightWarmth: artificial floor at night, peaks near sunrise/sunset', () => {
+  assert.equal(lightWarmth(-90, 0), 0);
+  assert.equal(lightWarmth(-8, 0), 0); // sun well down: nothing natural left
+  assert.ok(lightWarmth(4, 0) > lightWarmth(0, 0), 'should still be climbing into the golden band');
+  assert.ok(lightWarmth(4, 0) > 0.9, `golden-hour peak too low: ${lightWarmth(4, 0)}`);
+  assert.ok(lightWarmth(4, 0) > lightWarmth(20, 0), 'noon should be cooler than golden hour');
+  assert.ok(lightWarmth(20, 0) >= 0.33, 'clear midday should sit above the artificial floor');
+});
+
+test('lightWarmth: overcast cools the light, but never below the artificial floor', () => {
+  assert.ok(lightWarmth(30, 2) < lightWarmth(30, 0), 'clouds should cool a clear midday');
+  assert.ok(lightWarmth(30, 2) >= 0, 'never negative');
+  assert.equal(lightWarmth(-30, 2), lightWarmth(-30, 0), 'no daylight left for clouds to cool');
+});
+
+test('warmthFromRatio maps the R/B pixel ratio onto the natural cool-warm band', () => {
+  assert.ok(warmthFromRatio(0.82) >= 0.33 && warmthFromRatio(0.82) < 0.4, `${warmthFromRatio(0.82)}`);
+  assert.ok(Math.abs(warmthFromRatio(1.0) - 0.5) < 0.05, `${warmthFromRatio(1.0)}`);
+  assert.ok(warmthFromRatio(1.55) > 0.95, `${warmthFromRatio(1.55)}`);
+  assert.ok(warmthFromRatio(2) <= 1, 'clamped at the top');
+  assert.ok(warmthFromRatio(0.3) >= 0.33, 'clamped at the bottom of the natural band');
+});
+
+test('measuredWarmth: indoor/dim scenes are artificial regardless of cast', () => {
+  assert.ok(measuredWarmth(3, 1.4) < 0.33, 'warm indoor still reads artificial');
+  assert.ok(measuredWarmth(4, 0.8) < 0.33, 'cool indoor still reads artificial');
+  assert.ok(measuredWarmth(3, 1.4) > measuredWarmth(4, 0.8), 'warmer cast sits higher within the band');
+  assert.equal(measuredWarmth(0, 1.0), warmthFromRatio(1.0), 'outdoor scenes use the natural mapping directly');
+});
+
+test('warmthKelvinLabel: a word for artificial, a number for natural light', () => {
+  assert.equal(warmthKelvinLabel(0.1), 'mixed / artificial');
+  assert.equal(warmthKelvinLabel(0.33), '≈7500K');
+  assert.equal(warmthKelvinLabel(1), '≈2800K');
+  assert.ok(warmthKelvinLabel(0.665).startsWith('≈5'), warmthKelvinLabel(0.665));
+});
+
+// === Gear: sensor formats & lenses ===
+
+test('SENSOR_FORMATS and CAMERA_BRANDS are sane, full-frame is the crop-1 anchor', () => {
+  const ff = SENSOR_FORMATS.find((f) => f.key === 'ff');
+  assert.equal(ff.crop, 1);
+  assert.ok(SENSOR_FORMATS.every((f) => f.crop > 0));
+  assert.ok(CAMERA_BRANDS.includes('Sony') && CAMERA_BRANDS.includes('Other'));
+});
+
+test('lensEnvelope spans the whole kit, or null with nothing owned', () => {
+  assert.equal(lensEnvelope([]), null);
+  assert.equal(lensEnvelope(null), null);
+  const lenses = [
+    { minMm: 24, maxMm: 70, minN: 2.8, maxN: 2.8 },
+    { minMm: 100, maxMm: 400, minN: 4.5, maxN: 5.6 },
+  ];
+  assert.deepEqual(lensEnvelope(lenses), { min: 24, max: 400 });
+});
+
+test('fastestApertureAt interpolates a variable zoom and skips lenses that do not reach', () => {
+  const lenses = [
+    { minMm: 24, maxMm: 70, minN: 2.8, maxN: 2.8 },
+    { minMm: 70, maxMm: 200, minN: 2.8, maxN: 2.8 },
+    { minMm: 100, maxMm: 400, minN: 4.5, maxN: 5.6 },
+  ];
+  assert.equal(fastestApertureAt(lenses, 50), 2.8);
+  // 100-400 at 250mm is halfway: f/4.5 -> f/5.6 interpolated ≈ f/5.1
+  assert.ok(Math.abs(fastestApertureAt(lenses, 250) - 5.1) < 0.15);
+  assert.equal(fastestApertureAt(lenses, 800), null, 'nothing in the bag reaches 800mm');
+  assert.equal(fastestApertureAt([], 50), null);
+  // Two lenses cover 100mm (70-200 and 100-400): the faster one wins.
+  assert.equal(fastestApertureAt(lenses, 100), 2.8);
+});
+
+test('lensLabel: zoom vs prime formatting', () => {
+  assert.equal(lensLabel({ minMm: 100, maxMm: 400, minN: 4.5, maxN: 5.6 }), '100-400mm f/4.5-5.6');
+  assert.equal(lensLabel({ minMm: 50, maxMm: 50, minN: 1.8, maxN: 1.8 }), '50mm f/1.8');
+  assert.equal(lensLabel({ minMm: 24, maxMm: 70, minN: 2.8, maxN: 2.8 }), '24-70mm f/2.8');
 });
 
 test('scales are well-formed', () => {
