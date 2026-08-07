@@ -608,6 +608,488 @@ export const motionLabel = (t) => {
  */
 export const meterAngle = (ev) => Math.max(-80, Math.min(80, -80 + (ev + 2) * 8));
 
+// === Sun & moon geometry (solar eclipses) ===
+
+const AU_KM = 149597870.7;
+const EARTH_R = 6378.14; // equatorial radius, km
+const SUN_R = 696000; // photosphere radius, km
+const MOON_R = 1737.4; // mean radius, km
+const JD_UNIX = 2440587.5; // JD at the Unix epoch
+const SYNODIC = 29.530588861; // mean lunation, days
+
+const norm360 = (d) => ((d % 360) + 360) % 360;
+const norm180 = (d) => norm360(d + 180) - 180;
+
+/**
+ * TT − UTC in seconds. Espenak & Meeus's polynomial for 2005–2050,
+ * held flat outside it — a few seconds of error there only shifts
+ * eclipse contact times by a few seconds.
+ */
+export const deltaT = (utcMs) => {
+  const y = 2000 + (utcMs / 86400000 - 10957.5) / 365.25;
+  const t = Math.max(5, Math.min(50, y - 2000));
+  return 62.92 + 0.32217 * t + 0.005589 * t * t;
+};
+
+/** Terrestrial Time as a Unix-epoch millisecond count. */
+export const ttMs = (utcMs) => utcMs + deltaT(utcMs) * 1000;
+
+/** Julian centuries from J2000.0 for a TT timestamp. */
+const jc = (tt) => (tt / 86400000 - 10957.5) / 36525;
+
+/** Greenwich mean sidereal time in degrees — from UT, never TT. */
+const gmst = (utcMs) => norm360(280.46061837 + 360.98564736629 * (utcMs / 86400000 - 10957.5));
+
+/** Mean obliquity of the ecliptic (degrees) plus the dominant nutation term. */
+const obliquity = (T) =>
+  23.4392911 - 0.0130042 * T - 1.64e-7 * T * T + 5.04e-7 * T ** 3
+  + 0.00256 * Math.cos((125.04 - 1934.136 * T) * RAD);
+
+/** Nutation in longitude, dominant term only (degrees). */
+const nutation = (T) => -0.00478 * Math.sin((125.04 - 1934.136 * T) * RAD);
+
+/**
+ * Apparent geocentric position of the sun (Meeus ch. 25, low accuracy —
+ * about 0.01°). Ecliptic longitude in degrees, distance in km.
+ */
+export const sunPosition = (tt) => {
+  const T = jc(tt);
+  const L0 = 280.46646 + 36000.76983 * T + 0.0003032 * T * T;
+  const M = (357.52911 + 35999.05029 * T - 0.0001537 * T * T) * RAD;
+  const e = 0.016708634 - 0.000042037 * T - 0.0000001267 * T * T;
+  const C = (1.914602 - 0.004817 * T - 0.000014 * T * T) * Math.sin(M)
+    + (0.019993 - 0.000101 * T) * Math.sin(2 * M)
+    + 0.000289 * Math.sin(3 * M);
+  const v = M + C * RAD;
+  const R = (1.000001018 * (1 - e * e)) / (1 + e * Math.cos(v));
+  // −0.00569° is the aberration of light; nutation is shared with the
+  // moon below so it cancels out of the sun–moon separation.
+  return {
+    lon: norm360(L0 + C - 0.00569 + nutation(T)),
+    lat: 0,
+    dist: R * AU_KM,
+  };
+};
+
+/*
+  Lunar theory (Meeus ch. 47 / ELP-2000-82 abridged): the periodic terms
+  in longitude Σl (1e-6 deg) and distance Σr (1e-3 km) share arguments
+  [D, M, M', F]; latitude Σb (1e-6 deg) has its own. Good to roughly
+  10 arcseconds — a fortieth of the sun's diameter.
+*/
+const MOON_LR = [
+  [0, 0, 1, 0, 6288774, -20905355], [2, 0, -1, 0, 1274027, -3699111],
+  [2, 0, 0, 0, 658314, -2955968], [0, 0, 2, 0, 213618, -569925],
+  [0, 1, 0, 0, -185116, 48888], [0, 0, 0, 2, -114332, -3149],
+  [2, 0, -2, 0, 58793, 246158], [2, -1, -1, 0, 57066, -152138],
+  [2, 0, 1, 0, 53322, -170733], [2, -1, 0, 0, 45758, -204586],
+  [0, 1, -1, 0, -40923, -129620], [1, 0, 0, 0, -34720, 108743],
+  [0, 1, 1, 0, -30383, 104755], [2, 0, 0, -2, 15327, 10321],
+  [0, 0, 1, 2, -12528, 0], [0, 0, 1, -2, 10980, 79661],
+  [4, 0, -1, 0, 10675, -34782], [0, 0, 3, 0, 10034, -23210],
+  [4, 0, -2, 0, 8548, -21636], [2, 1, -1, 0, -7888, 24208],
+  [2, 1, 0, 0, -6766, 30824], [1, 0, -1, 0, -5163, -8379],
+  [1, 1, 0, 0, 4987, -16675], [2, -1, 1, 0, 4036, -12831],
+  [2, 0, 2, 0, 3994, -10445], [4, 0, 0, 0, 3861, -11650],
+  [2, 0, -3, 0, 3665, 14403], [0, 1, -2, 0, -2689, -7003],
+  [2, 0, -1, 2, -2602, 0], [2, -1, -2, 0, 2390, 10056],
+  [1, 0, 1, 0, -2348, 6322], [2, -2, 0, 0, 2236, -9884],
+  [0, 1, 2, 0, -2120, 5751], [0, 2, 0, 0, -2069, 0],
+  [2, -2, -1, 0, 2048, -4950], [2, 0, 1, -2, -1773, 4130],
+  [2, 0, 0, 2, -1595, 0], [4, -1, -1, 0, 1215, -3958],
+  [0, 0, 2, 2, -1110, 0], [3, 0, -1, 0, -892, 3258],
+  [2, 1, 1, 0, -810, 2616], [4, -1, -2, 0, 759, -1897],
+  [0, 2, -1, 0, -713, -2117], [2, 2, -1, 0, -700, 2354],
+  [2, 1, -2, 0, 691, 0], [2, -1, 0, -2, 596, 0],
+  [4, 0, 1, 0, 549, -1423], [0, 0, 4, 0, 537, -1117],
+  [4, -1, 0, 0, 520, -1571], [1, 0, -2, 0, -487, -1739],
+  [2, 1, 0, -2, -399, 0], [0, 0, 2, -2, -381, -4421],
+  [1, 1, 1, 0, 351, 0], [3, 0, -2, 0, -340, 0],
+  [4, 0, -3, 0, 330, 0], [2, -1, 2, 0, 327, 0],
+  [0, 2, 1, 0, -323, 1165], [1, 1, -1, 0, 299, 0],
+  [2, 0, 3, 0, 294, 0], [2, 0, -1, -2, 0, 8752],
+];
+
+const MOON_B = [
+  [0, 0, 0, 1, 5128122], [0, 0, 1, 1, 280602], [0, 0, 1, -1, 277693],
+  [2, 0, 0, -1, 173237], [2, 0, -1, 1, 55413], [2, 0, -1, -1, 46271],
+  [2, 0, 0, 1, 32573], [0, 0, 2, 1, 17198], [2, 0, 1, -1, 9266],
+  [0, 0, 2, -1, 8822], [2, -1, 0, -1, 8216], [2, 0, -2, -1, 4324],
+  [2, 0, 1, 1, 4200], [2, 1, 0, -1, -3359], [2, -1, -1, 1, 2463],
+  [2, -1, 0, 1, 2211], [2, -1, -1, -1, 2065], [0, 1, -1, -1, -1870],
+  [4, 0, -1, -1, 1828], [0, 1, 0, 1, -1794], [0, 0, 0, 3, -1749],
+  [0, 1, -1, 1, -1565], [1, 0, 0, 1, -1491], [0, 1, 1, 1, -1475],
+  [0, 1, 1, -1, -1410], [0, 1, 0, -1, -1344], [1, 0, 0, -1, -1335],
+  [0, 0, 3, 1, 1107], [4, 0, 0, -1, 1021], [4, 0, -1, 1, 833],
+  [0, 0, 1, -3, 777], [4, 0, -2, 1, 671], [2, 0, 0, -3, 607],
+  [2, 0, 2, -1, 596], [2, -1, 1, -1, 491], [2, 0, -2, 1, -451],
+  [0, 0, 3, -1, 439], [2, 0, 2, 1, 422], [2, 0, -3, -1, 421],
+  [2, 1, -1, 1, -366], [2, 1, 0, 1, -351], [4, 0, 0, 1, 331],
+  [2, -1, 1, 1, 315], [2, -2, 0, -1, 302], [0, 0, 1, 3, -283],
+  [2, 1, 1, -1, -229], [1, 1, 0, -1, 223], [1, 1, 0, 1, 223],
+  [0, 1, -2, -1, -220], [2, 1, -1, -1, -220], [1, 0, 1, 1, -185],
+  [2, -1, -2, -1, 181], [0, 1, 2, 1, -177], [4, 0, -2, -1, 176],
+  [4, -1, -1, -1, 166], [1, 0, 1, -1, -164], [4, 0, 1, -1, 132],
+  [1, 0, -1, -1, -119], [4, -1, 0, -1, 115], [2, -2, 0, 1, 107],
+];
+
+/** Apparent geocentric moon: ecliptic longitude/latitude in degrees, distance in km. */
+export const moonPosition = (tt) => {
+  const T = jc(tt);
+  const Lp = 218.3164477 + 481267.88123421 * T - 0.0015786 * T * T
+    + T ** 3 / 538841 - T ** 4 / 65194000;
+  const D = 297.8501921 + 445267.1114034 * T - 0.0018819 * T * T
+    + T ** 3 / 545868 - T ** 4 / 113065000;
+  const M = 357.5291092 + 35999.0502909 * T - 0.0001536 * T * T + T ** 3 / 24490000;
+  const Mp = 134.9633964 + 477198.8675055 * T + 0.0087414 * T * T
+    + T ** 3 / 69699 - T ** 4 / 14712000;
+  const F = 93.272095 + 483202.0175233 * T - 0.0036539 * T * T
+    - T ** 3 / 3526000 + T ** 4 / 863310000;
+  const A1 = 119.75 + 131.849 * T;
+  const A2 = 53.09 + 479264.29 * T;
+  const A3 = 313.45 + 481266.484 * T;
+  // Terms with M in them scale with the Earth's slowly changing eccentricity.
+  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
+  const ecc = (m) => (m === 0 ? 1 : Math.abs(m) === 1 ? E : E * E);
+  let sl = 0;
+  let sr = 0;
+  let sb = 0;
+  for (const [d, m, mp, f, cl, cr] of MOON_LR) {
+    const arg = (d * D + m * M + mp * Mp + f * F) * RAD;
+    const e = ecc(m);
+    sl += cl * e * Math.sin(arg);
+    sr += cr * e * Math.cos(arg);
+  }
+  for (const [d, m, mp, f, cb] of MOON_B) {
+    sb += cb * ecc(m) * Math.sin((d * D + m * M + mp * Mp + f * F) * RAD);
+  }
+  // Additive corrections for Venus, Jupiter and the Earth's flattening.
+  sl += 3958 * Math.sin(A1 * RAD) + 1962 * Math.sin((Lp - F) * RAD) + 318 * Math.sin(A2 * RAD);
+  sb += -2235 * Math.sin(Lp * RAD) + 382 * Math.sin(A3 * RAD)
+    + 175 * Math.sin((A1 - F) * RAD) + 175 * Math.sin((A1 + F) * RAD)
+    + 127 * Math.sin((Lp - Mp) * RAD) - 115 * Math.sin((Lp + Mp) * RAD);
+  return {
+    lon: norm360(Lp + sl / 1e6 + nutation(T)),
+    lat: sb / 1e6,
+    dist: 385000.56 + sr / 1000,
+  };
+};
+
+/** Ecliptic (degrees) → equatorial right ascension/declination (degrees). */
+export const eclipticToEquatorial = (lon, lat, T) => {
+  const e = obliquity(T) * RAD;
+  const l = lon * RAD;
+  const b = lat * RAD;
+  const ra = Math.atan2(
+    Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e),
+    Math.cos(l),
+  );
+  const dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  return { ra: norm360(ra / RAD), dec: dec / RAD };
+};
+
+/**
+ * Shift a geocentric equatorial position to the observer's own place on
+ * the spinning, flattened Earth. The moon sits about a degree off its
+ * geocentric direction — twice the sun's diameter, so an eclipse simply
+ * cannot be computed without this.
+ */
+export const topocentric = (ra, dec, distKm, latDeg, lstDeg) => {
+  const flat = 0.99664719; // polar / equatorial radius
+  const u = Math.atan(flat * Math.tan(latDeg * RAD));
+  const rSin = flat * Math.sin(u);
+  const rCos = Math.cos(u);
+  const lst = lstDeg * RAD;
+  const ox = rCos * EARTH_R * Math.cos(lst);
+  const oy = rCos * EARTH_R * Math.sin(lst);
+  const oz = rSin * EARTH_R;
+  const x = distKm * Math.cos(dec * RAD) * Math.cos(ra * RAD) - ox;
+  const y = distKm * Math.cos(dec * RAD) * Math.sin(ra * RAD) - oy;
+  const z = distKm * Math.sin(dec * RAD) - oz;
+  const dist = Math.sqrt(x * x + y * y + z * z);
+  return {
+    ra: norm360(Math.atan2(y, x) / RAD),
+    dec: Math.asin(z / dist) / RAD,
+    dist,
+  };
+};
+
+/** Equatorial → horizontal for an observer at latDeg with local sidereal time lstDeg. */
+export const horizontal = (ra, dec, latDeg, lstDeg) => {
+  const ha = (lstDeg - ra) * RAD;
+  const d = dec * RAD;
+  const p = latDeg * RAD;
+  const alt = Math.asin(Math.sin(p) * Math.sin(d) + Math.cos(p) * Math.cos(d) * Math.cos(ha));
+  let az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(p) - Math.tan(d) * Math.cos(p));
+  az = norm360(az / RAD + 180);
+  return { alt: alt / RAD, az };
+};
+
+/** Atmospheric refraction in degrees at a true altitude (Bennett). */
+export const refract = (altDeg) => {
+  if (altDeg < -1.5) return 0;
+  return 1.02 / (60 * Math.tan((altDeg + 10.3 / (altDeg + 5.11)) * RAD));
+};
+
+/** Angular separation of two equatorial positions, in degrees. */
+export const angularSep = (ra1, dec1, ra2, dec2) => {
+  const d1 = dec1 * RAD;
+  const d2 = dec2 * RAD;
+  const c = Math.sin(d1) * Math.sin(d2)
+    + Math.cos(d1) * Math.cos(d2) * Math.cos((ra1 - ra2) * RAD);
+  return Math.acos(Math.max(-1, Math.min(1, c))) / RAD;
+};
+
+/**
+ * Fraction of a disc of radius R hidden by a disc of radius r whose
+ * centre is d away — the eclipse's obscuration. Plain circle-circle
+ * intersection: the lens-shaped overlap over the sun's area.
+ */
+export const circleOverlap = (R, r, d) => {
+  if (d >= R + r) return 0;
+  if (d <= Math.abs(R - r)) return r >= R ? 1 : (r * r) / (R * R);
+  const a1 = r * r * Math.acos((d * d + r * r - R * R) / (2 * d * r));
+  const a2 = R * R * Math.acos((d * d + R * R - r * r) / (2 * d * R));
+  const a3 = 0.5 * Math.sqrt((-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R));
+  return Math.max(0, Math.min(1, (a1 + a2 - a3) / (Math.PI * R * R)));
+};
+
+/**
+ * The eclipse as seen from one spot on Earth at one instant.
+ * `dx`/`dy` are the moon's offset from the sun's centre in degrees,
+ * right and up as you face the sun — which is how it looks through a
+ * level camera, so the UI can draw it directly.
+ */
+export const eclipseAt = (utcMs, lat, lon) => {
+  const tt = ttMs(utcMs);
+  const T = jc(tt);
+  const s = sunPosition(tt);
+  const m = moonPosition(tt);
+  const lst = gmst(utcMs) + lon;
+  const se = eclipticToEquatorial(s.lon, s.lat, T);
+  const me = eclipticToEquatorial(m.lon, m.lat, T);
+  const st = topocentric(se.ra, se.dec, s.dist, lat, lst);
+  const mt = topocentric(me.ra, me.dec, m.dist, lat, lst);
+  const sunRad = Math.asin(SUN_R / st.dist) / RAD;
+  const moonRad = Math.asin(MOON_R / mt.dist) / RAD;
+  const sep = angularSep(st.ra, st.dec, mt.ra, mt.dec);
+  const sunH = horizontal(st.ra, st.dec, lat, lst);
+  const moonH = horizontal(mt.ra, mt.dec, lat, lst);
+  const obsc = circleOverlap(sunRad, moonRad, sep);
+  return {
+    sep,
+    sunRad,
+    moonRad,
+    obsc,
+    mag: sep >= sunRad + moonRad ? 0 : Math.min((sunRad + moonRad - sep) / (2 * sunRad), moonRad / sunRad),
+    dx: norm180(moonH.az - sunH.az) * Math.cos(sunH.alt * RAD),
+    dy: moonH.alt - sunH.alt,
+    sunAlt: sunH.alt + refract(sunH.alt),
+    sunAz: sunH.az,
+  };
+};
+
+/** Approximate UTC ms of the k-th mean new moon after 2000-01-06. */
+const meanNewMoonMs = (k) => (2451550.09766 + SYNODIC * k - JD_UNIX) * 86400000;
+
+/**
+ * The true (geocentric) conjunction near a mean new moon. The sun–moon
+ * longitude gap closes at a steady 12.19°/day, so a few Newton steps
+ * land within a second of it.
+ */
+const trueNewMoonMs = (approxMs) => {
+  let t = approxMs;
+  for (let i = 0; i < 5; i++) {
+    const tt = ttMs(t);
+    t -= (norm180(moonPosition(tt).lon - sunPosition(tt).lon) / 12.190749) * 86400000;
+  }
+  return t;
+};
+
+/** Instant of closest approach in [a, b] — ternary search on a convex separation. */
+const minSepMs = (a, b, lat, lon) => {
+  let lo = a;
+  let hi = b;
+  for (let i = 0; i < 45; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (eclipseAt(m1, lat, lon).sep < eclipseAt(m2, lat, lon).sep) hi = m2;
+    else lo = m1;
+  }
+  return (lo + hi) / 2;
+};
+
+/** Bisect for the instant the discs touch between an outside and an inside time. */
+const contactMs = (outside, inside, lat, lon) => {
+  let a = outside;
+  let b = inside;
+  for (let i = 0; i < 34; i++) {
+    const mid = (a + b) / 2;
+    const e = eclipseAt(mid, lat, lon);
+    if (e.sep >= e.sunRad + e.moonRad) a = mid;
+    else b = mid;
+  }
+  return (a + b) / 2;
+};
+
+const WINDOW_MS = 3.5 * 3600000; // a partial eclipse never runs longer than this either side
+
+/**
+ * The local circumstances of the eclipse around one new moon, or null
+ * when the discs never touch here. Times are UTC ms.
+ */
+const localEclipse = (newMoonMs, lat, lon) => {
+  let coarse = newMoonMs;
+  let best = Infinity;
+  for (let t = newMoonMs - WINDOW_MS; t <= newMoonMs + WINDOW_MS; t += 120000) {
+    const { sep } = eclipseAt(t, lat, lon);
+    if (sep < best) { best = sep; coarse = t; }
+  }
+  const peak = minSepMs(coarse - 180000, coarse + 180000, lat, lon);
+  const at = eclipseAt(peak, lat, lon);
+  if (at.obsc <= 0) return null;
+  const c1 = contactMs(newMoonMs - WINDOW_MS, peak, lat, lon);
+  const c4 = contactMs(newMoonMs + WINDOW_MS, peak, lat, lon);
+  // The sun may rise or set mid-eclipse: find the best moment it is
+  // actually in the sky, which is what you can photograph.
+  let vis = null;
+  for (let i = 0; i <= 120; i++) {
+    const t = c1 + ((c4 - c1) * i) / 120;
+    const e = eclipseAt(t, lat, lon);
+    if (e.sunAlt < -0.25) continue;
+    if (!vis || e.obsc > vis.obsc) vis = { at: t, obsc: e.obsc, sunAlt: e.sunAlt, sunAz: e.sunAz };
+  }
+  const kind = at.moonRad >= at.sunRad && at.sep <= at.moonRad - at.sunRad
+    ? 'total'
+    : at.sunRad > at.moonRad && at.sep <= at.sunRad - at.moonRad
+      ? 'annular'
+      : 'partial';
+  return {
+    kind,
+    c1,
+    peak,
+    c4,
+    obsc: at.obsc,
+    mag: at.mag,
+    sunDiam: at.sunRad * 2,
+    sunAlt: at.sunAlt,
+    sunAz: at.sunAz,
+    vis,
+  };
+};
+
+/**
+ * Upcoming solar eclipses visible from lat/lon. Every new moon is a
+ * candidate; one where the moon rides more than 1.6° off the ecliptic
+ * casts its shadow clear of the Earth entirely, so those are dropped
+ * before the expensive local pass.
+ */
+export const nextEclipses = (fromUtcMs, lat, lon, { years = 5, limit = 3 } = {}) => {
+  const out = [];
+  const k0 = Math.floor((fromUtcMs / 86400000 + JD_UNIX - 2451550.09766) / SYNODIC) - 1;
+  const kEnd = k0 + Math.ceil(years * 12.3685) + 1;
+  for (let k = k0; k <= kEnd && out.length < limit; k++) {
+    const nm = trueNewMoonMs(meanNewMoonMs(k));
+    if (nm + WINDOW_MS < fromUtcMs) continue;
+    if (Math.abs(moonPosition(ttMs(nm)).lat) > 1.6) continue;
+    const ev = localEclipse(nm, lat, lon);
+    if (ev && ev.c4 > fromUtcMs && ev.vis) out.push(ev);
+  }
+  return out;
+};
+
+// === Shooting the sun ===
+
+/** Full-aperture solar filters, by optical density. */
+export const SOLAR_FILTERS = [
+  {
+    key: 'nd5',
+    label: 'ND 5.0',
+    short: 'ND 5.0 film/glass',
+    density: 5,
+    desc: 'white-light solar film or glass — the standard, safe for the eye',
+  },
+  {
+    key: 'nd38',
+    label: 'ND 3.8',
+    short: 'ND 3.8 photo film',
+    density: 3.8,
+    desc: 'photographic solar film — brighter image, for the camera only',
+  },
+  {
+    key: 'none',
+    label: 'None',
+    short: 'no filter',
+    density: 0,
+    desc: 'only ever during totality, and only inside the path',
+  },
+];
+
+/** Relative air mass at a true altitude (Kasten & Young). */
+export const airmass = (altDeg) => {
+  const h = Math.max(-1, altDeg);
+  return 1 / (Math.sin(h * RAD) + 0.50572 * Math.pow(h + 6.07995, -1.6364));
+};
+
+/**
+ * Light the atmosphere steals compared with a high sun, in stops. The
+ * usual visual extinction coefficient is ~0.25 mag per air mass; one
+ * stop is 0.7526 mag. Capped at five stops: the straight-line law runs
+ * away in the last couple of degrees, and down there it is the haze of
+ * the day — which no model here can see — that decides anyway.
+ */
+export const EXTINCTION_CAP = 5;
+
+export const extinctionStops = (altDeg, k = 0.25) =>
+  Math.min(EXTINCTION_CAP, Math.max(0, (k * (airmass(altDeg) - 1)) / 0.7526));
+
+/**
+ * Scene EV at ISO 100 for the sun's own disc. The anchor is the
+ * classic starting point — ISO 100, f/8, 1/1000 behind an ND 5.0
+ * filter, i.e. EV 16 — which puts the unfiltered photosphere at EV
+ * 32.6. Then subtract what the low-sun air mass eats, plus a little
+ * for the limb: at deep partial phases only the darker rim of the
+ * photosphere is still showing.
+ */
+export const SOLAR_DISC_EV = 32.6;
+
+/**
+ * Scene EV at ISO 100 for the corona during totality, with no filter —
+ * a different subject entirely from the photosphere. This anchors the
+ * middle of it; the inner corona is some four stops brighter and the
+ * outer streamers six darker, which is why the only real answer is to
+ * bracket across the whole run.
+ */
+export const CORONA_EV = 11.5;
+
+export const solarDiscEV = (density, altDeg, obsc = 0) =>
+  Math.round((SOLAR_DISC_EV - 3.3219 * density - extinctionStops(altDeg) - 0.6 * obsc) * 10) / 10;
+
+/**
+ * Ambient EV for the landscape during an eclipse: the daylight model,
+ * dimmed by the fraction of the sun that is still uncovered. Floored
+ * at 99.5% because at that point the corona and horizon glow, not the
+ * photosphere, are lighting the scene.
+ */
+export const eclipseAmbientEV = (baseEv, obsc) =>
+  Math.round((baseEv + Math.log2(Math.max(0.005, 1 - obsc))) * 10) / 10;
+
+/** How much of the frame height the sun's disc fills, 0–1 (full frame). */
+export const sunFrameFraction = (focalMm, sunDiamDeg = 0.533, frameMm = 24) =>
+  (focalMm * Math.tan(sunDiamDeg * RAD)) / frameMm;
+
+/** Where we are in the eclipse, for a headline. */
+export const eclipsePhase = (obsc, t, { c1, peak, c4 }, kind) => {
+  if (t < c1) return { label: 'Before first contact', icon: '☀️' };
+  if (t > c4) return { label: 'Eclipse over', icon: '☀️' };
+  if (kind === 'total' && obsc >= 1) return { label: 'Totality', icon: '🌑' };
+  if (kind === 'annular' && obsc >= 0.85) return { label: 'Ring of fire', icon: '💍' };
+  if (Math.abs(t - peak) < (c4 - c1) / 40) return { label: 'Maximum eclipse', icon: '🌘' };
+  return t < peak
+    ? { label: 'Partial — deepening', icon: '🌒' }
+    : { label: 'Partial — receding', icon: '🌔' };
+};
+
 // === Time helpers ===
 
 /** Break a UTC timestamp into wall-clock parts at a UTC offset (seconds). */
@@ -638,6 +1120,23 @@ export const fmtSeconds = (s) => {
   const v = Math.max(0, Math.round(s));
   if (v < 60) return `${v}s`;
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+};
+
+/** "20:31" at the location's own UTC offset. */
+export const localClock = (utcMs, offsetSec) => {
+  const d = new Date(utcMs + offsetSec * 1000);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+};
+
+/** "5d 3h" far out, "3h 12m" closer, "9m 40s" in the last hour. */
+export const fmtCountdown = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${String(s % 60).padStart(2, '0')}s`;
 };
 
 /** "Amsterdam, NL" → {name, country}; bare "Amsterdam" → country ''. */

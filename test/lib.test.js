@@ -12,6 +12,9 @@ import {
   meterAngle, trackEV, streakAmount, motionLabel, fmtSeconds,
   dofCalc, fmtDist,
   altAz, galacticCore, compass, coreWindow,
+  sunPosition, moonPosition, ttMs, deltaT, circleOverlap, eclipseAt, nextEclipses,
+  airmass, extinctionStops, solarDiscEV, eclipseAmbientEV, sunFrameFraction,
+  eclipsePhase, SOLAR_FILTERS, localClock, fmtCountdown,
 } from '../lib.js';
 
 /** Build a solid-color ImageData-shaped object. */
@@ -422,6 +425,133 @@ test('coreWindow: visible from Tenerife in spring, honestly low from Rotterdam',
   assert.equal(compass(0), 'N');
   assert.equal(compass(180), 'S');
   assert.equal(compass(202), 'SSW');
+});
+
+// === Solar eclipses ===
+
+test('moonPosition matches Meeus example 47.a', () => {
+  // 1992 April 12, 0h TD. Apparent λ 133.167265°, β −3.229126°, Δ 368409.7 km.
+  const m = moonPosition(Date.UTC(1992, 3, 12));
+  assert.ok(Math.abs(m.lon - 133.167265) < 0.001, `lon ${m.lon}`);
+  assert.ok(Math.abs(m.lat + 3.229126) < 0.001, `lat ${m.lat}`);
+  assert.ok(Math.abs(m.dist - 368409.7) < 2, `dist ${m.dist}`);
+});
+
+test('sunPosition matches Meeus example 25.b', () => {
+  // 1992 October 13, 0h TD. Apparent λ 199.90895°.
+  const s = sunPosition(Date.UTC(1992, 9, 13));
+  assert.ok(Math.abs(s.lon - 199.90895) < 0.001, `lon ${s.lon}`);
+  assert.ok(Math.abs(s.dist / 149597870.7 - 0.99766) < 0.0001, `dist ${s.dist}`);
+});
+
+test('deltaT is seventy-odd seconds this decade', () => {
+  const dt = deltaT(Date.UTC(2026, 7, 12));
+  assert.ok(dt > 65 && dt < 80, `ΔT ${dt}`);
+  assert.equal(ttMs(1000) - 1000, deltaT(1000) * 1000);
+});
+
+test('circleOverlap covers the touching, partial and swallowed cases', () => {
+  assert.equal(circleOverlap(1, 1, 2), 0); // just touching
+  assert.equal(circleOverlap(1, 1, 3), 0); // clear of each other
+  assert.equal(circleOverlap(1, 1.05, 0), 1); // total: sun gone
+  assert.ok(Math.abs(circleOverlap(1, 0.95, 0) - 0.9025) < 1e-9); // annular: r²/R²
+  assert.ok(Math.abs(circleOverlap(1, 1, 1) - 0.3910) < 0.001); // half a radius apart
+  // Coincident equal discs, and monotonicity as they slide apart.
+  assert.equal(circleOverlap(1, 1, 0), 1);
+  let prev = 1;
+  for (let d = 0.1; d < 2; d += 0.1) {
+    const o = circleOverlap(1, 1, d);
+    assert.ok(o <= prev, `overlap grew at d=${d}`);
+    prev = o;
+  }
+});
+
+test('the 12 August 2026 eclipse over the Netherlands', () => {
+  // The one everybody is waiting for: a deep partial in the evening.
+  const evs = nextEclipses(Date.UTC(2026, 7, 1), 52.3676, 4.9041, { years: 1, limit: 2 });
+  assert.ok(evs.length >= 1, 'no eclipse found');
+  const e = evs[0];
+  assert.equal(e.kind, 'partial');
+  // Quoted magnitude is ~0.90 of the sun's diameter; the covered area is less.
+  assert.ok(Math.abs(e.mag - 0.90) < 0.02, `magnitude ${e.mag}`);
+  assert.ok(e.obsc > 0.85 && e.obsc < 0.9, `obscuration ${e.obsc}`);
+  // Maximum around 20:10 CEST (18:10 UTC), sun low in the west-north-west.
+  assert.equal(localClock(e.peak, 7200).slice(0, 2), '20');
+  assert.ok(Math.abs(e.sunAlt - 8) < 1.5, `sun altitude ${e.sunAlt}`);
+  assert.equal(compass(e.sunAz), 'WNW');
+  // First contact well before, last contact around sunset.
+  assert.ok(e.peak - e.c1 > 45 * 60000 && e.peak - e.c1 < 70 * 60000, 'first half length');
+  assert.ok(e.c4 > e.peak && e.c4 - e.c1 < 2.2 * 3600000, 'total length');
+  assert.ok(e.vis && e.vis.sunAlt > 0, 'not visible at all');
+});
+
+test('eclipseAt: nothing to see on an ordinary day', () => {
+  const e = eclipseAt(Date.UTC(2026, 5, 1, 12), 52.37, 4.9);
+  assert.equal(e.obsc, 0);
+  assert.equal(e.mag, 0);
+  assert.ok(e.sunAlt > 55, `midday sun ${e.sunAlt}`);
+  // Apparent radii: the sun near 0.263°; the moon 0.24–0.28° depending on
+  // where in its orbit it is and how much of the Earth's radius the
+  // observer's own position adds to the distance.
+  assert.ok(e.sunRad > 0.259 && e.sunRad < 0.272, `sun radius ${e.sunRad}`);
+  assert.ok(e.moonRad > 0.238 && e.moonRad < 0.281, `moon radius ${e.moonRad}`);
+});
+
+test('an eclipse below the horizon is not offered', () => {
+  // The same 2026 eclipse, from Auckland: the sun is not up there for it.
+  const evs = nextEclipses(Date.UTC(2026, 7, 1), -36.85, 174.76, { years: 1, limit: 1 });
+  for (const e of evs) {
+    assert.ok(e.vis && e.vis.sunAlt > -0.3, 'offered an eclipse nobody can see');
+  }
+});
+
+test('air mass and extinction grow as the sun drops', () => {
+  assert.ok(Math.abs(airmass(90) - 1) < 0.001);
+  assert.ok(airmass(30) > 1.9 && airmass(30) < 2.1, `${airmass(30)}`);
+  assert.ok(airmass(8) > 6 && airmass(8) < 8, `${airmass(8)}`);
+  assert.equal(extinctionStops(90), 0);
+  assert.ok(extinctionStops(8) > 1.5 && extinctionStops(8) < 2.5, `${extinctionStops(8)}`);
+});
+
+test('solarDiscEV lands on the classic filtered starting point', () => {
+  // ND 5.0, sun high: ISO 100, f/8, 1/1000 — i.e. EV 16.
+  assert.ok(Math.abs(solarDiscEV(5, 80, 0) - 16) < 0.15, `${solarDiscEV(5, 80, 0)}`);
+  // A denser filter is darker; a lower, deeper-eclipsed sun darker still.
+  assert.ok(solarDiscEV(5, 8, 0.88) < solarDiscEV(5, 80, 0) - 1.5);
+  assert.ok(solarDiscEV(3.8, 80, 0) > solarDiscEV(5, 80, 0) + 3.5);
+  assert.equal(SOLAR_FILTERS[0].density, 5);
+});
+
+test('ambient light drains with the uncovered fraction', () => {
+  assert.equal(eclipseAmbientEV(12, 0), 12);
+  assert.ok(Math.abs(eclipseAmbientEV(12, 0.5) - 11) < 0.05); // half covered = one stop
+  assert.ok(Math.abs(eclipseAmbientEV(12, 0.88) - 8.9) < 0.15);
+  assert.ok(eclipseAmbientEV(12, 1) > 3); // floored, not minus infinity
+});
+
+test('sunFrameFraction: the sun is a dot until you go long', () => {
+  assert.ok(Math.abs(sunFrameFraction(400) - 0.155) < 0.005);
+  assert.ok(sunFrameFraction(28) < 0.012); // 1% of the frame at 28mm
+  assert.ok(sunFrameFraction(800) > 0.3);
+});
+
+test('eclipsePhase names where we are', () => {
+  const ev = { c1: 0, peak: 3600000, c4: 7200000 };
+  assert.equal(eclipsePhase(0, -1000, ev, 'partial').label, 'Before first contact');
+  assert.equal(eclipsePhase(0.3, 1800000, ev, 'partial').label, 'Partial — deepening');
+  assert.equal(eclipsePhase(0.9, 3600000, ev, 'partial').label, 'Maximum eclipse');
+  assert.equal(eclipsePhase(0.3, 5400000, ev, 'partial').label, 'Partial — receding');
+  assert.equal(eclipsePhase(0, 7300000, ev, 'partial').label, 'Eclipse over');
+  assert.equal(eclipsePhase(1, 3600000, ev, 'total').label, 'Totality');
+});
+
+test('clock and countdown formatting', () => {
+  assert.equal(localClock(Date.UTC(2026, 7, 12, 18, 10), 7200), '20:10');
+  assert.equal(localClock(Date.UTC(2026, 7, 12, 23, 30), 3600), '00:30');
+  assert.equal(fmtCountdown(5 * 86400000 + 3 * 3600000), '5d 3h');
+  assert.equal(fmtCountdown(3 * 3600000 + 12 * 60000), '3h 12m');
+  assert.equal(fmtCountdown(9 * 60000 + 40000), '9m 40s');
+  assert.equal(fmtCountdown(-500), '0m 00s');
 });
 
 test('scales are well-formed', () => {

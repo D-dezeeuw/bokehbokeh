@@ -27,15 +27,20 @@
     <header class="hero">
       <div class="hero-row">
         <h1>Bokeh<span>Bokeh</span></h1>
-        <button type="button" class="mode-toggle" data-action="click" data-fn="toggleMode"
-          :aria-pressed="mode === 'night'" aria-label="Toggle night sky mode">
-          <span data-if="mode === 'day'">🌌</span>
-          <span data-if="mode === 'night'">☀️</span>
-        </button>
       </div>
       <p class="tag" data-if="mode === 'day'">the right settings for your light, instantly.</p>
       <p class="tag" data-if="mode === 'night'">tonight's sky, and how to shoot it.</p>
+      <p class="tag" data-if="mode === 'eclipse'">the sun, half eaten — and what to bring.</p>
     </header>
+
+    <nav class="mode-tabs" aria-label="Mode">
+      <button type="button" class="mtab" :class="{active: mode === 'day'}"
+        :aria-pressed="mode === 'day'" data-action="click" data-fn="setMode" data-value="day">☀️ Daylight</button>
+      <button type="button" class="mtab" :class="{active: mode === 'night'}"
+        :aria-pressed="mode === 'night'" data-action="click" data-fn="setMode" data-value="night">🌌 Night sky</button>
+      <button type="button" class="mtab" :class="{active: mode === 'eclipse'}"
+        :aria-pressed="mode === 'eclipse'" data-action="click" data-fn="setMode" data-value="eclipse">🌘 Eclipse</button>
+    </nav>
 
     <!-- Location: compact pill; tap to edit -->
     <button type="button" class="loc-pill" data-if="place.name && !locEdit"
@@ -413,11 +418,178 @@
       <p class="astro-hint">Star settings: widest aperture (f/2.8 or faster), shutter under the trail limit for your lens, ISO matched to the sky. Wider lens? Drop ISO a stop.</p>
     </section>
 
+    <!-- Solar eclipse -->
+    <section class="eclipse" data-if="mode === 'eclipse'">
+      <header class="sec-head">
+        <h2>Solar eclipse</h2>
+        <span class="sec-sub" data-if="ecEvent">{{ecEvent.kindLabel}} · {{ecEvent.date}}</span>
+        <span class="sec-sub" data-if="!ecEvent && eclipses === null">searching the next five years…</span>
+        <span class="sec-sub" data-if="!ecEvent && eclipses !== null">none from here in five years</span>
+      </header>
+
+      <div class="ec-hero" data-if="ecEvent">
+        <div class="ec-mag-block">
+          <span class="ec-mag">{{ecEvent.magPct}}%</span>
+          <span class="ec-mag-sub">of the sun's width, {{ecEvent.obscPct}}% of its face</span>
+        </div>
+        <div class="ec-count">
+          <span class="ec-count-val" data-if="ecEvent.state === 'upcoming'">in {{ecEvent.countdown}}</span>
+          <span class="ec-count-val ec-count-live" data-if="ecEvent.state === 'running'">happening now</span>
+          <span class="ec-count-val" data-if="ecEvent.state === 'past'">finished</span>
+          <span class="ec-count-sub">{{ecEvent.c1Label}} → {{ecEvent.c4Label}} · deepest {{ecEvent.peakLabel}} · {{ecEvent.durLabel}} long</span>
+        </div>
+      </div>
+
+      <!-- The sky itself: the moon crossing the disc, the light draining out of the day -->
+      <div class="ec-stage" data-ref="ecSky" data-if="ecView" aria-hidden="true">
+        <svg class="ec-disc" viewBox="-2.5 -2.5 5 5">
+          <defs>
+            <radialGradient id="ecSunFill">
+              <stop offset="0%" stop-color="#fffdf3" />
+              <stop offset="62%" stop-color="#ffd489" />
+              <stop offset="100%" stop-color="#f59e0b" />
+            </radialGradient>
+            <radialGradient id="ecHalo">
+              <stop offset="42%" stop-color="rgba(245,158,11,0.55)" />
+              <stop offset="100%" stop-color="rgba(245,158,11,0)" />
+            </radialGradient>
+            <radialGradient id="ecCorona">
+              <stop offset="40%" stop-color="rgba(255,255,255,0)" />
+              <stop offset="52%" stop-color="rgba(226,232,255,0.75)" />
+              <stop offset="100%" stop-color="rgba(226,232,255,0)" />
+            </radialGradient>
+          </defs>
+          <circle class="ec-corona" r="2.3" fill="url(#ecCorona)" data-if="ecView.totality" />
+          <circle class="ec-halo" r="2.2" fill="url(#ecHalo)" />
+          <circle class="ec-sun" r="1" fill="url(#ecSunFill)" />
+          <circle class="ec-moon" data-ref="ecMoon" cx="2.2" cy="0" r="1.03" />
+        </svg>
+        <div class="ec-readout">
+          <span class="ec-phase">{{ecView.icon}} {{ecView.phase}}</span>
+          <span class="ec-clock">{{ecView.timeLabel}}</span>
+          <span class="ec-obsc">{{ecView.obscPct}}% of the face covered</span>
+        </div>
+      </div>
+
+      <div class="ctl ec-scrub" data-if="ecEvent">
+        <div class="ctl-head">
+          <label for="ecPos">Run through it</label>
+          <span class="ctl-val">{{ecView.timeLabel}}</span>
+        </div>
+        <input id="ecPos" type="range" min="0" max="1000" step="1"
+          data-model="ecPos.number" data-action="input" data-fn="ecScrub" aria-label="Time through the eclipse">
+        <div class="ctl-scale">
+          <span>{{ecEvent.c1Label}} · first contact</span>
+          <span>{{ecEvent.c4Label}} · last</span>
+        </div>
+        <div class="ec-actions">
+          <button type="button" class="ec-btn" data-action="click" data-fn="ecPlay">
+            <span data-if="!ecPlaying">▶ Play it through</span>
+            <span data-if="ecPlaying">❚❚ Pause</span>
+          </button>
+          <button type="button" class="ec-btn" data-if="ecEvent.state === 'running'"
+            data-action="click" data-fn="ecLive">◉ Follow the clock</button>
+          <button type="button" class="ec-btn" data-if="ecEvent.more"
+            data-action="click" data-fn="ecNext">↻ The one after · {{ecEvent.idxLabel}}</button>
+        </div>
+      </div>
+
+      <p class="ec-line" data-if="ecView">
+        <span class="ec-arrow" data-ref="ecArrow" aria-hidden="true">➤</span>
+        Facing {{ecView.compass}} ({{ecView.sunAz}}°) · the sun sits {{ecView.sunAlt}}° above the horizon
+      </p>
+      <p class="ec-line" data-if="ecWx.known">
+        {{ecWx.icon}} That hour's forecast: {{ecWx.cloud}}% cloud, {{ecWx.temp}}°
+      </p>
+      <p class="ec-line" data-if="ecEvent && ecEvent.setsEarly">
+        🌅 The sun sets before the end — from here the deepest you'll see is {{ecEvent.visPct}}% around {{ecEvent.visLabel}}
+      </p>
+
+      <!-- Gear -->
+      <header class="sec-head ec-subhead" data-if="ecEvent">
+        <h2>What to bring</h2>
+      </header>
+      <ul class="ec-gear" data-each="ecGear" data-as="item">
+        <li class="ec-gear-row" :class="{must: item.tone === 'must', warn: item.tone === 'warn'}">
+          <span class="ec-gear-icon">{{item.icon}}</span>
+          <span class="ec-gear-text">{{item.text}}</span>
+        </li>
+      </ul>
+      <button type="button" class="more-toggle" data-if="ecEvent"
+        data-action="click" data-fn="toggleEcGear" :aria-expanded="ecGearOpen">
+        <span data-if="!ecGearOpen">The rest of the kit ▾</span>
+        <span data-if="ecGearOpen">Less ▴</span>
+      </button>
+      <ul class="ec-gear" data-if="ecGearOpen" data-each="ecGearMore" data-as="extra">
+        <li class="ec-gear-row">
+          <span class="ec-gear-icon">{{extra.icon}}</span>
+          <span class="ec-gear-text">{{extra.text}}</span>
+        </li>
+      </ul>
+
+      <!-- Settings -->
+      <header class="sec-head ec-subhead" data-if="ecView">
+        <h2>Camera</h2>
+        <span class="sec-sub">{{ecView.filterLabel}}</span>
+      </header>
+      <div class="chips" role="group" aria-label="Solar filter" data-if="ecView">
+        <button type="button" class="chip" :class="{active: ecFilter === 0}"
+          data-action="click" data-fn="setEcFilter" data-value="0">🛡️ ND 5.0</button>
+        <button type="button" class="chip" :class="{active: ecFilter === 1}"
+          data-action="click" data-fn="setEcFilter" data-value="1">🔆 ND 3.8</button>
+        <button type="button" class="chip" :class="{active: ecFilter === 2}"
+          data-action="click" data-fn="setEcFilter" data-value="2">⚠️ No filter</button>
+      </div>
+
+      <div class="ctl" data-if="ecView">
+        <div class="ctl-head">
+          <label for="ecFocal">Lens focal length</label>
+          <span class="ctl-val">{{ecFocal}}mm</span>
+        </div>
+        <input id="ecFocal" type="range" min="20" max="800" step="10" data-model="ecFocal.number">
+        <div class="ctl-scale"><span>20mm · the whole scene</span><span>800mm · just the disc</span></div>
+      </div>
+
+      <div class="ec-frame" data-if="ecView">
+        <svg class="ec-frame-svg" viewBox="0 0 36 24" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="35" height="23" rx="1.5" class="ec-frame-box" />
+          <circle cx="18" cy="12" r="0.5" class="ec-frame-sun" data-ref="ecFrameSun" />
+        </svg>
+        <p class="ec-frame-note">
+          At {{ecFocal}}mm the sun lands {{ecView.frameMm}}mm across on a full-frame sensor —
+          {{ecView.framePct}}% of the frame height.
+        </p>
+      </div>
+
+      <div class="ec-cards" data-if="ecView">
+        <div class="ec-card">
+          <span class="ec-card-h">{{ecView.discLabel}}</span>
+          <span class="ec-card-set">{{ecView.shutter}} · f/{{ecView.N}} · ISO {{ecView.iso}}</span>
+          <span class="ec-card-sub">{{ecView.discSub}}</span>
+        </div>
+        <div class="ec-card">
+          <span class="ec-card-h">🏞️ The landscape, unfiltered</span>
+          <span class="ec-card-set">{{ecView.ambientShutter}} · f/5.6 · ISO {{ecView.ambientIso}}</span>
+          <span class="ec-card-sub">EV {{ecView.ambientEv}} ambient — the daylight the moon left you</span>
+        </div>
+      </div>
+
+      <p class="res-note" data-if="ecView && ecView.warning">⚠️ {{ecView.warning}}</p>
+      <p class="ec-hint" data-if="ecView">
+        Manual, RAW, ISO {{ecView.iso}}, f/{{ecView.N}} — set those once and don't touch either again. The
+        shutter goes on the rear dial and is the only thing you ride: scrub the slider above and watch it
+        move, that's the whole job. Focus by hand at 15× live view on the sun's limb and leave it — autofocus
+        hunts on a disc. Zebras at 100+ tell you when the photosphere starts to clip; a hair of clipping beats
+        a dark frame, but the limb is the picture. Bracket ±1 stop every few minutes in case the haze shifts,
+        and shoot bursts — the sharpest frame of ten beats the best-metered one.
+      </p>
+    </section>
+
   </main>
 
   <!-- Fixed answer bar: the app's output, always in reach. Outside the
        card — its backdrop-filter would trap position:fixed descendants. -->
-  <div class="answer-wrap" data-if="(mode === 'day' && exposure) || (mode === 'night' && astro)">
+  <div class="answer-wrap" data-if="(mode === 'day' && exposure) || (mode === 'night' && astro) || (mode === 'eclipse' && ecView)">
     <div class="answer-sheet" data-if="sheetOpen">
       <p class="sheet-light" data-if="mode === 'day'">
         <span>{{sun.phaseIcon}} {{sun.phase}}</span>
@@ -439,10 +611,21 @@
       </p>
       <p class="sheet-note" data-if="mode === 'night' && astro.note">⚠️ {{astro.note}}</p>
       <p class="sheet-note sheet-ok" data-if="mode === 'night' && !astro.note">Sky looks good — go find the stars.</p>
+      <p class="sheet-light" data-if="mode === 'eclipse' && ecView">
+        <span>{{ecView.icon}} {{ecView.phase}}</span>
+        <span class="res-sep">·</span>
+        <span>{{ecView.obscPct}}% covered</span>
+        <span class="res-sep">·</span>
+        <span>sun {{ecView.sunAlt}}° {{ecView.compass}}</span>
+        <span class="res-nd">🛡️ {{ecView.filterLabel}}</span>
+      </p>
+      <p class="sheet-note" data-if="mode === 'eclipse' && ecView.warning">⚠️ {{ecView.warning}}</p>
+      <p class="sheet-note sheet-ok" data-if="mode === 'eclipse' && ecView && !ecView.warning">Filter on, focus locked, one dial to ride — go shoot.</p>
     </div>
     <button type="button" class="answer-bar" data-action="click" data-fn="toggleSheet"
       :aria-expanded="sheetOpen" aria-label="Exposure settings — tap for details">
       <span class="ab-badge" data-if="mode === 'night'">🌌</span>
+      <span class="ab-badge" data-if="mode === 'eclipse'">🌘</span>
       <span class="ab-badge" data-if="mode === 'day' && live">🎥</span>
       <span class="ab-badge" data-if="mode === 'day' && !live && meteredEV !== null && lightTab === 'manual'">✋</span>
       <span class="ab-badge" data-if="mode === 'day' && !live && meteredEV !== null && lightTab !== 'manual'">📸</span>
@@ -453,8 +636,12 @@
       <span class="ab-set" data-if="mode === 'night'">
         <b>{{astro.shutter}}</b><i>·</i><b>f/{{astro.N}}</b><i>·</i><b>ISO {{astro.iso}}</b>
       </span>
+      <span class="ab-set" data-if="mode === 'eclipse'">
+        <b>{{ecView.shutter}}</b><i>·</i><b>f/{{ecView.N}}</b><i>·</i><b>ISO {{ecView.iso}}</b>
+      </span>
       <span class="ab-warn" data-if="mode === 'day' && exposure.warning">⚠️</span>
       <span class="ab-warn" data-if="mode === 'night' && astro.note">⚠️</span>
+      <span class="ab-warn" data-if="mode === 'eclipse' && ecView.warning">⚠️</span>
       <span class="ab-chevron" data-if="!sheetOpen">▴</span>
       <span class="ab-chevron" data-if="sheetOpen">▾</span>
     </button>
