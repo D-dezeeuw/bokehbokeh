@@ -1145,6 +1145,12 @@ document.addEventListener('visibilitychange', () => {
   } else {
     syncEcTimer();
     if (timerInterval && !wakeLock) acquireWakeLock();
+    // Chrome otherwise only re-checks sw.js on a navigation, or roughly
+    // once a day in the background — a tab left open across a deploy
+    // could sit on stale assets indefinitely. Reopening it is the
+    // natural moment to prompt the check that lets the reload below
+    // actually happen before the user starts tapping stale buttons.
+    navigator.serviceWorker?.getRegistration().then((reg) => reg?.update()).catch(() => {});
   }
 });
 
@@ -1439,7 +1445,24 @@ refreshEclipses();
 // saved place (the 📍 button re-asks at any time).
 if (!restored) tryGeolocate();
 
-// Installable offline field mode.
+// Installable offline field mode. The static-asset cache is cache-first
+// (see sw.js), so a tab left open across a deploy can end up running an
+// old app.js served by the outgoing service worker while it fetches a
+// fresh index.html — new markup, stale handlers, "unknown data-fn" in
+// the console. Once a *new* worker actually takes over (it always will:
+// sw.js calls skipWaiting/clients.claim), reload the one time needed to
+// pick up the assets that go with it. Skipped on a page's first-ever
+// load, where a controller change just means install completed, not a
+// stale/fresh mismatch.
 if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if (hadController) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+  }
 }
