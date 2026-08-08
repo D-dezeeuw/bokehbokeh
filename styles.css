@@ -69,20 +69,26 @@ body {
 /* === layout: card + isolated meter sidebar === */
 .layout {
   width: 100%;
-  max-width: 730px;
+  max-width: 738px;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: 10px;
 }
-.layout > .card { flex: 1 1 auto; min-width: 0; }
+/* max-width mirrors the space the sidebar reserves (flex-basis + gap)
+   even when the sidebar itself isn't rendered — data-if drops it from
+   layout entirely on Settings, which would otherwise let the card
+   stretch wider there than on every other tab. Keep these two numbers
+   and the sidebar's own flex-basis/the .layout gap in sync. */
+.layout > .card { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 42px - 10px); }
 .layout > .meter-sidebar {
-  flex: 0 0 34px;
+  flex: 0 0 42px;
   position: sticky;
   top: 16px;
 }
 @media (min-width: 900px) {
-  .layout { max-width: 738px; gap: 14px; }
+  .layout { gap: 14px; }
+  .layout > .card { max-width: calc(100% - 42px - 14px); }
   .layout > .meter-sidebar { top: 24px; }
 }
 
@@ -287,7 +293,7 @@ body {
   overflow: hidden;
   border-radius: 999px;
   border: 1px solid var(--line);
-  width: 14px;
+  width: 22px;
   height: 92px;
 }
 .meter-track-bright {
@@ -328,28 +334,35 @@ body {
    under .meter-slider-wrap: the app's own global `input[type="range"]`
    reskin (further down this file) has higher specificity than a bare
    class selector and would otherwise win the cascade regardless of
-   source order, silently pinning these back to their unrotated size. */
-.meter-slider-wrap { position: relative; width: 14px; height: 92px; }
+   source order, silently pinning these back to their unrotated size.
+   touch-action: none matters here specifically because the control is
+   rotated — without it, a real touch drag can get claimed by the
+   browser's own scroll/pan gesture recognition instead of the slider,
+   since a finger moving vertically over what the DOM still thinks of
+   as a horizontal control is exactly the ambiguous case that heuristic
+   gets wrong. */
+.meter-slider-wrap { position: relative; width: 22px; height: 92px; touch-action: none; }
 .meter-slider-wrap .meter-slider {
   position: absolute;
   top: 50%;
   left: 50%;
   width: 92px;
-  height: 14px;
+  height: 22px;
   margin: 0;
   background: transparent;
   cursor: pointer;
+  touch-action: none;
   transform: translate(-50%, -50%) rotate(-90deg);
 }
 .meter-slider-wrap .meter-slider-bright::-webkit-slider-runnable-track,
 .meter-slider-wrap .meter-slider-bright::-moz-range-track {
-  height: 14px;
+  height: 22px;
   border-radius: 999px;
   background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
 }
 .meter-slider-wrap .meter-slider-warm::-webkit-slider-runnable-track,
 .meter-slider-wrap .meter-slider-warm::-moz-range-track {
-  height: 14px;
+  height: 22px;
   border-radius: 999px;
   background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
 }
@@ -359,8 +372,8 @@ body {
    center — the pointer mark on a real focus or aperture ring. */
 .meter-slider-wrap .meter-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   margin-top: -3px;
   border-radius: 50%;
   border: 2px solid #1a0e02;
@@ -372,8 +385,8 @@ body {
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .meter-slider-wrap .meter-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 2px solid #1a0e02;
   background:
@@ -384,6 +397,11 @@ body {
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
+/* max-width caps how wide a long label (e.g. "mixed / artificial")
+   can force this flex column — without it the text sizes to its own
+   content and drags the whole sidebar wider than its flex-basis,
+   which then throws off the Settings-tab width-matching math below
+   (.layout > .card's max-width assumes the sidebar's real width). */
 .meter-val {
   font-size: 0.58rem;
   font-weight: 700;
@@ -391,6 +409,7 @@ body {
   text-align: center;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+  max-width: 32px;
 }
 .meter-val small { font-weight: 400; color: var(--text-dim); margin-left: 1px; }
 .meter-val-warm { color: #ffd9a0; }
@@ -1672,7 +1691,23 @@ input[type="range"]::-moz-range-thumb {
 .spektrum-mark { width: 12px; height: 12px; vertical-align: -1px; margin-right: 2px; }
 
 @media (max-width: 520px) {
-  .card { padding: 22px 18px; }
+  /* On a phone the card no longer needs to read as a boxed panel —
+     the page edge (body's own side padding) is close enough to serve
+     as the visual frame. Drop the border/background/blur/shadow and
+     the internal padding; body's top padding shrinks too since the
+     card isn't floating in a box anymore. hero-row keeps its own
+     small padding/gap so the mode dial doesn't sit flush against the
+     title or the page edge now that the card padding is gone. */
+  body { padding-top: 16px; }
+  .card {
+    border: none;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .hero-row { gap: 16px; padding: 0 4px; }
   .res-value { font-size: 1.35rem; }
   .presets { grid-template-columns: 1fr; }
   .when-head { flex-wrap: wrap; gap: 8px; }
@@ -1684,13 +1719,13 @@ input[type="range"]::-moz-range-thumb {
 @media (max-width: 460px) {
   body { padding-left: 12px; padding-right: 12px; }
   .layout { gap: 8px; }
-  .layout > .meter-sidebar { flex-basis: 30px; }
-  .card { padding: 18px 14px; }
+  .layout > .meter-sidebar { flex-basis: 38px; }
+  .layout > .card { max-width: calc(100% - 38px - 8px); }
   .hero h1 { font-size: 1.5rem; }
-  .mode-dial { width: 48px; height: 48px; }
-  .dial-mark { width: 18px; height: 18px; font-size: 0.68rem; line-height: 18px; }
-  .dial-mark-day { top: -6px; }
-  .dial-mark-eclipse { bottom: -6px; }
-  .dial-mark-night { right: -6px; }
-  .dial-mark-settings { left: -6px; }
+  .mode-dial { width: 54px; height: 54px; }
+  .dial-mark { width: 20px; height: 20px; font-size: 0.72rem; line-height: 20px; }
+  .dial-mark-day { top: -7px; }
+  .dial-mark-eclipse { bottom: -7px; }
+  .dial-mark-night { right: -7px; }
+  .dial-mark-settings { left: -7px; }
 }
