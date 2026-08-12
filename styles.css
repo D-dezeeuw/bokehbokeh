@@ -75,12 +75,19 @@ body {
   align-items: flex-start;
   gap: 10px;
 }
-/* max-width mirrors the space the sidebar reserves (flex-basis + gap)
-   even when the sidebar itself isn't rendered — data-if drops it from
-   layout entirely on Settings and Eclipse, which would otherwise let
-   the card stretch wider there than on every other tab. Keep these two
-   numbers and the sidebar's own flex-basis/the .layout gap in sync. */
-.layout > .card { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 42px - 10px); }
+/* The reservation for the sidebar, and only where there is a sidebar to
+   reserve for. .layout-metered is bound to the isolated meter style
+   (see index.html); the integrated one never renders the bar at all, so
+   holding a column open for it would leave the whole app off-centre
+   behind a dead strip, and .layout would stay 738px wide for a 680px
+   card. Within the isolated style the reservation is unconditional even
+   on the tabs the bar sits out (Settings, Eclipse), where data-if drops
+   it from layout — otherwise the card would stretch wider on those two
+   than on every other tab. Keep these numbers and the sidebar's own
+   flex-basis/the .layout gap in sync. */
+.layout:not(.layout-metered) { max-width: 680px; }
+.layout > .card { flex: 1 1 auto; min-width: 0; }
+.layout-metered > .card { max-width: calc(100% - 42px - 10px); }
 .layout > .meter-sidebar {
   flex: 0 0 42px;
   position: sticky;
@@ -88,7 +95,7 @@ body {
 }
 @media (min-width: 900px) {
   .layout { gap: 14px; }
-  .layout > .card { max-width: calc(100% - 42px - 14px); }
+  .layout-metered > .card { max-width: calc(100% - 42px - 14px); }
   .layout > .meter-sidebar { top: 24px; }
 }
 
@@ -654,19 +661,22 @@ body {
 .sec-sub { font-size: 0.78rem; color: var(--text-dim); }
 
 /* === time === */
-.when-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 12px;
+/* The clock and its reset, as one unit in the middle of the scale row —
+   baseline-aligned so the small button sits on the same line as the big
+   figure rather than floating against its cap height. */
+.time-read {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .now-btn {
-  padding: 7px 12px;
+  padding: 2px 6px;
   border: none;
   background: transparent;
   color: var(--cyan);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 .now-btn:hover { text-decoration: underline; }
@@ -1821,7 +1831,7 @@ input[type="range"]::-moz-range-thumb {
   .hero-row { gap: 16px; padding: 0 4px; }
   .res-value { font-size: 1.35rem; }
   .presets { grid-template-columns: 1fr; }
-  .when-head { flex-wrap: wrap; gap: 8px; }
+  .time-read { gap: 6px; }
 }
 
 /* The sidebar's own width is fixed (a slim bar reads the same at any
@@ -1831,7 +1841,7 @@ input[type="range"]::-moz-range-thumb {
   body { padding-left: 12px; padding-right: 12px; }
   .layout { gap: 8px; }
   .layout > .meter-sidebar { flex-basis: 38px; }
-  .layout > .card { max-width: calc(100% - 38px - 8px); }
+  .layout-metered > .card { max-width: calc(100% - 38px - 8px); }
   .hero h1 { font-size: 1.5rem; }
   .mode-dial { width: 54px; height: 54px; }
   .dial-mark { width: 20px; height: 20px; font-size: 0.72rem; line-height: 20px; }

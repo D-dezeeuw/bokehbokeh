@@ -171,7 +171,7 @@ const PREFS_KEY = 'bokehbokeh:prefs';
 const loadPrefs = () => {
   const def = {
     bodyBrand: '', bodyModel: '', sensorFormat: 'ff', lenses: [],
-    defaultLightTab: null, openingMode: null, meterMode: 'isolated',
+    defaultLightTab: null, openingMode: null, meterMode: 'integrated',
   };
   try {
     const v = JSON.parse(localStorage.getItem(PREFS_KEY));
@@ -186,7 +186,7 @@ const loadPrefs = () => {
       lenses,
       defaultLightTab: ['auto', 'photo', 'live', 'manual'].includes(v.defaultLightTab) ? v.defaultLightTab : null,
       openingMode: ['day', 'night', 'eclipse'].includes(v.openingMode) ? v.openingMode : null,
-      meterMode: v.meterMode === 'integrated' ? 'integrated' : 'isolated',
+      meterMode: v.meterMode === 'isolated' ? 'isolated' : 'integrated',
     };
   } catch { return def; }
 };
@@ -836,7 +836,14 @@ computed('bokehPresetDesc', ['gearFastestN'], (s) =>
     ? `f/${nearestFStop(s.gearFastestN)} wide open — your fastest, at this focal length`
     : 'f/1.8 wide open — melted background');
 
-computed('isolatedMeter', ['prefMeterMode'], (s) => (s.prefMeterMode ?? 'isolated') === 'isolated');
+/**
+ * The old integrated dial is the default: the analog needle and the
+ * labelled light-source tabs say what they are on sight, where the
+ * isolated bar asks you to already know what two unlabelled vertical
+ * gradients mean. Anyone who has picked the bar in Settings keeps it —
+ * only the never-chosen case moves.
+ */
+computed('isolatedMeter', ['prefMeterMode'], (s) => (s.prefMeterMode ?? 'integrated') === 'isolated');
 
 /**
  * Where the isolated meter bar belongs: the modes whose settings the

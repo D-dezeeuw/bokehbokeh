@@ -86,9 +86,12 @@ Where the light reading comes from — here & now, a photo, the live
 viewfinder, or your own call — is a single choice, but there are two
 different UIs for making it, picked in Settings → light meter style:
 
-- **Integrated (old)**: the original analog dial and light-source tabs,
-  Daylight only, exactly as above.
-- **Isolated (new, default)**: a single meter bar — a slim vertical
+- **Integrated (old, default)**: the original analog dial and
+  light-source tabs, Daylight only, exactly as above. The default
+  because a needle on a labelled scale and four named tabs read
+  themselves; the bar below asks you to already know what two
+  unlabelled vertical gradients mean.
+- **Isolated (new)**: a single meter bar — a slim vertical
   strip alongside the card, at every viewport width, not a boxed panel
   of its own — present on Daylight and Night sky. (Not Eclipse: there
   the exposure comes from the solar filter and the air mass, not the
