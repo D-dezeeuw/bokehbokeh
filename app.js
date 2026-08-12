@@ -786,14 +786,27 @@ computed('bokehPresetDesc', ['gearFastestN'], (s) =>
 
 computed('isolatedMeter', ['prefMeterMode'], (s) => (s.prefMeterMode ?? 'isolated') === 'isolated');
 
-/** Whether the Photo/Live detail panels should be reachable right now:
- *  Daylight only in the old integrated layout (unchanged behavior), any
- *  shooting mode (not Settings) once the meter is its own isolated bar. */
-computed('showPhotoPanel', ['mode', 'lightTab', 'isolatedMeter'], (s) =>
-  s.lightTab === 'photo' && (s.isolatedMeter ? s.mode !== 'settings' : s.mode === 'day'));
+/**
+ * Where the isolated meter bar belongs: the modes whose settings the
+ * ambient light actually drives. Settings has no scene at all, and
+ * Eclipse shoots the sun's own disc through a solar filter — its
+ * exposure comes from the filter and the air mass, not from how bright
+ * the afternoon is, so a strip of ambient readings beside that panel is
+ * one more column of numbers that changes nothing you'd do.
+ */
+computed('showMeterBar', ['isolatedMeter', 'mode'], (s) =>
+  s.isolatedMeter && s.mode !== 'settings' && s.mode !== 'eclipse');
 
-computed('showLivePanel', ['mode', 'lightTab', 'isolatedMeter'], (s) =>
-  s.lightTab === 'live' && (s.isolatedMeter ? s.mode !== 'settings' : s.mode === 'day'));
+/** Whether the Photo/Live detail panels should be reachable right now:
+ *  Daylight only in the old integrated layout (unchanged behavior),
+ *  wherever the isolated bar is showing otherwise — those panels are
+ *  driven from its source buttons, so they follow it exactly rather
+ *  than outliving it on a tab that has no way to switch them off. */
+computed('showPhotoPanel', ['mode', 'lightTab', 'isolatedMeter', 'showMeterBar'], (s) =>
+  s.lightTab === 'photo' && (s.isolatedMeter ? s.showMeterBar : s.mode === 'day'));
+
+computed('showLivePanel', ['mode', 'lightTab', 'isolatedMeter', 'showMeterBar'], (s) =>
+  s.lightTab === 'live' && (s.isolatedMeter ? s.showMeterBar : s.mode === 'day'));
 
 // === Light meter (isolated bar) ===
 
@@ -1593,13 +1606,15 @@ const paintMeter = () => {
 watch(['exposure', 'live'], paintMeter);
 
 // The isolated meter bar's two thermometers fill by one CSS custom
-// property each — height on the vertical (desktop) layout, width on the
-// horizontal (mobile) one; the CSS decides which axis it means.
+// property each: --p, the reading as a plain 0–1 fraction. Unitless
+// rather than a percentage because the CSS has to scale it — on the
+// Manual tab the mask has to travel the grab handle's shorter run, not
+// the tube's full height, or the two drift apart at the ends.
 const paintMeterBar = () => {
   const bright = spektrum.refs.meterBrightFill;
   const warm = spektrum.refs.meterWarmFill;
-  if (bright) bright.style.setProperty('--pct', `${appState.meterBrightPct ?? 0}%`);
-  if (warm) warm.style.setProperty('--pct', `${appState.meterWarmPct ?? 50}%`);
+  if (bright) bright.style.setProperty('--p', ((appState.meterBrightPct ?? 0) / 100).toFixed(4));
+  if (warm) warm.style.setProperty('--p', ((appState.meterWarmPct ?? 50) / 100).toFixed(4));
 };
 watch(['meterBrightPct', 'meterWarmPct'], paintMeterBar);
 
