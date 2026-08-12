@@ -64,6 +64,22 @@ always taking the shortest way round. Tap a rim icon to turn the dial
 there. The chosen mode, lens and filter — and the last photo analysis —
 are remembered across visits.
 
+Each position on the dial has its own URL, so you can link, bookmark or
+home-screen any of them instead of landing on whichever tab the app
+resumes on:
+
+| Link | Opens on |
+| --- | --- |
+| `…/#/day` | Daylight |
+| `…/#/night` | Night sky |
+| `…/#/eclipse` | Eclipse |
+| `…/#/settings` | Settings |
+
+A URL outranks both the remembered tab and a pinned opening tab, so a
+shared link lands everyone on the same screen. Turning the dial writes
+the new URL, and Back walks it one turn at a time. A bare URL keeps
+behaving as before — pin first, then wherever the last visit left off.
+
 ### Light meter: integrated or isolated
 
 Where the light reading comes from — here & now, a photo, the live
@@ -74,20 +90,21 @@ different UIs for making it, picked in Settings → light meter style:
   Daylight only, exactly as above.
 - **Isolated (new, default)**: a single meter bar — a slim vertical
   strip alongside the card, at every viewport width, not a boxed panel
-  of its own — present on every shooting mode, not just Daylight. It
-  has three parts: a brightness thermometer (0–16 EV, candle to
+  of its own — present on Daylight and Night sky. (Not Eclipse: there
+  the exposure comes from the solar filter and the air mass, not the
+  ambient light, so a strip of ambient readings would change nothing
+  you'd do.) It has three parts: a brightness thermometer (0–16 EV, candle to
   blazing sun), a warmth thermometer (artificial light at the bottom,
   cool daylight through the middle, golden-hour warm at the top —
   modeled from sun elevation and cloud when there's no photo to
   measure it from, or read straight from a photo/live capture's own
   pixels when there is), and the same four source buttons as the
   light-tabs. Pick **Manual** and the two thermometers become sliders
-  you drag yourself, their knurled knob thumbs styled after a real
-  focus or aperture ring — the app's own vertical-slider trick doubles
-  as the readout, no separate panel needed. Photo and Live still open
-  their detail panels (upload, thumbnail, camera preview) wherever you
-  are, not just
-  Daylight, since the bar itself is now the thing choosing the source.
+  you drag yourself: a grab handle rides inside the tube and the tube
+  dims above it, so the same strip that reads a measurement is the one
+  you set by hand — no separate panel needed. Photo and Live open their
+  detail panels (upload, thumbnail, camera preview) wherever the bar
+  itself is, since the bar is now the thing choosing the source.
 
 ### Settings
 

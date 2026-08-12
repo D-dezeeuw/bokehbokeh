@@ -226,6 +226,55 @@ const offsetSec = () => appState.wx?.data?.offsetSec ?? browserOffsetSec();
 
 const nowMinutes = (off) => Math.min(1425, Math.round(localParts(Date.now(), off).minutes / 15) * 15);
 
+// === Routing ===
+
+/**
+ * Deep links, one per position on the mode dial: #/day, #/night,
+ * #/eclipse, #/settings. Enough to send someone straight to a screen —
+ * link it, bookmark it, put it on a home screen — instead of landing
+ * them on whatever tab the app happens to open on and asking them to
+ * find it.
+ *
+ * The hash and not a real path, because Pages serves this app out of a
+ * static directory: /eclipse is a file that isn't there, so the request
+ * 404s before any of this runs, and the service worker would have to
+ * learn to answer for URLs that aren't files. A hash never reaches a
+ * server at all, which also means these links behave the same online,
+ * offline and installed — no redirect rule to keep in sync.
+ *
+ * The segments are the mode values themselves rather than prettier
+ * aliases, so there's no second list to drift out of step with the
+ * first.
+ */
+const ROUTES = ['day', 'night', 'eclipse', 'settings'];
+
+/** The mode a URL is asking for, or null if it isn't asking for one.
+ *  Tolerates a missing leading slash and anything trailing, so both
+ *  #/eclipse and #eclipse land in the same place. */
+const routeMode = () => {
+  const seg = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0].toLowerCase();
+  return ROUTES.includes(seg) ? seg : null;
+};
+
+/**
+ * Point the address bar at a mode. push for a move the reader made
+ * (so Back undoes it, one dial turn at a time), replace for one they
+ * didn't — the opening mode, or correcting a link that named something
+ * this app has never had a screen for.
+ */
+const writeRoute = (mode, push) => {
+  const url = `${location.pathname}${location.search}#/${mode}`;
+  // Swallowed like the localStorage writes above, and for the same
+  // reason. history refuses an opaque origin (the app inside a
+  // sandboxed iframe) and some engines throw once a page writes to it
+  // too often. Either one should cost you a linkable address and
+  // nothing else — the boot sequence continues past this line.
+  try {
+    if (push) history.pushState(null, '', url);
+    else history.replaceState(null, '', url);
+  } catch {}
+};
+
 // === Initial state ===
 
 const restored = loadPlace();
@@ -247,8 +296,11 @@ const restoredUi = loadUi();
 const restoredPrefs = loadPrefs();
 // Settings' openingMode/defaultLightTab are pins that override whatever
 // the last session left the UI on; unset (null), the app behaves exactly
-// as before and just resumes where you left it.
-const initMode = restoredPrefs.openingMode ?? restoredUi.mode;
+// as before and just resumes where you left it. A mode in the URL beats
+// both — following a link to one is the most explicit anybody can be
+// about which screen they meant, and a pin that quietly overrode it
+// would make shared links land somewhere else for every reader.
+const initMode = routeMode() ?? restoredPrefs.openingMode ?? restoredUi.mode;
 const initLightTab = restoredPrefs.defaultLightTab ?? restoredUi.lightTab;
 setValue('scene', restoredScene); // photo light-check result survives refresh
 setValue('sceneError', '');
@@ -1125,13 +1177,22 @@ defineFn('setTab', (_el, _state, _delta, value) => {
   saveUi();
 });
 
-defineFn('setMode', (_el, _state, _delta, value) => {
-  if (appState.mode === value) return;
+/** Everything a mode switch does apart from the history entry, so the
+ *  dial and an arriving URL (a link, the Back button) can share it.
+ *  Reports whether anything actually moved. */
+const enterMode = (value) => {
+  if (appState.mode === value) return false;
   if (value !== 'day') stopLive();
   setValue('mode', value);
   setValue('sheetOpen', false);
   spektrum.tick();
   saveUi();
+  return true;
+};
+
+defineFn('setMode', (_el, _state, _delta, value) => {
+  if (!enterMode(value)) return;
+  writeRoute(value, true);
 });
 
 defineFn('setManualScene', (_el, _state, _delta, value) => {
@@ -1725,6 +1786,22 @@ const paintSunTrack = () => {
 };
 watch(['sunTimes'], paintSunTrack);
 
+/**
+ * The address bar changed without us: Back, Forward, or someone typing
+ * over the hash. popstate covers the history buttons; hashchange covers
+ * a hand-edited hash, which not every engine reports as a popstate.
+ * Both land here, and re-entering the mode already on screen is a
+ * no-op, so the overlap costs nothing.
+ */
+const applyRoute = () => {
+  const mode = routeMode();
+  // Hash emptied or pointing at a screen this app doesn't have: put the
+  // one actually on screen back in the bar rather than leave a URL that
+  // would reload as something else.
+  if (!mode) writeRoute(appState.mode, false);
+  else enterMode(mode);
+};
+
 // === Boot ===
 
 bindDOM();
@@ -1740,6 +1817,12 @@ paintEclipse();
 paintMeterBar();
 paintModeDial();
 syncEcTimer();
+// Whatever the opening mode turned out to be, say so in the address
+// bar: a bare URL becomes a linkable one, and Back has somewhere to
+// land other than an entry that would resolve differently.
+writeRoute(appState.mode, false);
+window.addEventListener('popstate', applyRoute);
+window.addEventListener('hashchange', applyRoute);
 // Persist layout choices whenever they change (also covers boot defaults).
 watch(['mode', 'lightTab', 'manualEV', 'manualCls', 'manualWarmth', 'ecFocal', 'ecFilter'], saveUi);
 restoreScenePreview(restoredScene);
