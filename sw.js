@@ -12,7 +12,7 @@
     visits are instant and updates still flow while online.
 */
 
-const VERSION = 'bokehbokeh-v6';
+const VERSION = 'bokehbokeh-v7';
 
 const SHELL = [
   './',
