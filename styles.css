@@ -77,9 +77,9 @@ body {
 }
 /* max-width mirrors the space the sidebar reserves (flex-basis + gap)
    even when the sidebar itself isn't rendered — data-if drops it from
-   layout entirely on Settings, which would otherwise let the card
-   stretch wider there than on every other tab. Keep these two numbers
-   and the sidebar's own flex-basis/the .layout gap in sync. */
+   layout entirely on Settings and Eclipse, which would otherwise let
+   the card stretch wider there than on every other tab. Keep these two
+   numbers and the sidebar's own flex-basis/the .layout gap in sync. */
 .layout > .card { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 42px - 10px); }
 .layout > .meter-sidebar {
   flex: 0 0 42px;
@@ -179,19 +179,76 @@ body {
   line-height: 22px;
   text-align: center;
   cursor: pointer;
-  transition: filter 0.15s ease, transform 0.15s ease;
   -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
 }
-.dial-mark:hover { filter: brightness(1.3); }
-.dial-mark.active { filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85)); transform: scale(1.12); }
+/* The button's own transform is its position on the rim, so the lit /
+   active look lives on an inner span instead: scaling the button would
+   scale its label along with it, and its filter would wash the label
+   out. That also drops the four `.dial-mark-x.active` rules that used
+   to exist only to restate each mark's translate alongside the
+   scale. */
+.dial-ico {
+  display: block;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+.dial-mark:hover .dial-ico { filter: brightness(1.3); }
+.dial-mark.active .dial-ico {
+  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85));
+  transform: scale(1.12);
+}
 .dial-mark-day { top: -7px; left: 50%; transform: translateX(-50%); }
-.dial-mark-day.active { transform: translateX(-50%) scale(1.12); }
 .dial-mark-night { right: -7px; top: 50%; transform: translateY(-50%); }
-.dial-mark-night.active { transform: translateY(-50%) scale(1.12); }
 .dial-mark-eclipse { bottom: -7px; left: 50%; transform: translateX(-50%); }
-.dial-mark-eclipse.active { transform: translateX(-50%) scale(1.12); }
 .dial-mark-settings { left: -7px; top: 50%; transform: translateY(-50%); }
-.dial-mark-settings.active { transform: translateY(-50%) scale(1.12); }
+
+/* Instant labels for the icon-only controls: the rim of the mode dial
+   and the meter bar's source column. The browser's own title tooltip
+   answers "what is this" a second or so after you ask, which is longer
+   than it takes to just tap the thing and find out — these are up in
+   about a twentieth of that. The small delay that is left keeps them
+   from strobing as the pointer crosses on its way somewhere else.
+   Hover and focus-visible only: a keyboard user gets the same label,
+   and on a touchscreen neither fires, which is the right answer for a
+   control you reach by tapping anyway. */
+.dial-tip,
+.msrc::after {
+  position: absolute;
+  z-index: 5;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(10, 6, 5, 0.96);
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.1s ease 0.03s, transform 0.1s ease 0.03s;
+}
+/* All four in one slot under the dial rather than beside their own
+   mark: the top mark sits a few pixels below the top of the window,
+   with no room above it, and a label on the right mark would run off
+   the edge of a phone. One fixed spot also means the eye doesn't have
+   to chase the label around the rim. */
+.dial-tip {
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-3px);
+}
+.dial-mark-day:hover ~ .dial-tip-day,
+.dial-mark-day:focus-visible ~ .dial-tip-day,
+.dial-mark-night:hover ~ .dial-tip-night,
+.dial-mark-night:focus-visible ~ .dial-tip-night,
+.dial-mark-eclipse:hover ~ .dial-tip-eclipse,
+.dial-mark-eclipse:focus-visible ~ .dial-tip-eclipse,
+.dial-mark-settings:hover ~ .dial-tip-settings,
+.dial-mark-settings:focus-visible ~ .dial-tip-settings {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 
 /* === location pill === */
 .loc-pill {
@@ -305,20 +362,35 @@ body {
 
 /* The gradient is the whole scale, always visible; a dark mask covers
    the unfilled portion (like a thermometer's empty tube), leaving a
-   bright edge exactly at the reading. */
+   bright edge exactly at the reading. --p is that reading as a 0–1
+   fraction, painted from JS (app.js paintMeterBar). */
 .meter-fill {
-  --pct: 0%;
+  --p: 0;
+  /* Length of the grab handle riding on top, when there is one. */
+  --grab: 0px;
   position: absolute;
   inset: 0 0 auto 0;
   width: auto;
-  height: calc(100% - var(--pct));
+  height: calc(100% - (var(--grab) / 2 + var(--p) * (100% - var(--grab))));
   background: rgba(5, 3, 2, 0.76);
   transition: height 0.3s ease;
+  /* The slider sits on top of this; never swallow a drag. */
+  pointer-events: none;
+}
+/* Manual: the mask is what shows how far the handle has been pushed, so
+   the two have to agree. A range input's thumb stops half its own
+   length short of each end, so it travels (track − handle), not the
+   whole track — subtract the same amount here or the bright edge slides
+   out from under the handle towards the extremes. No easing either: the
+   0.3s that smooths an incoming meter reading is lag under a finger. */
+.meter-fill-grab {
+  --grab: 12px;
+  transition: none;
 }
 .meter-fill::after {
   content: "";
   position: absolute;
-  top: -1px;
+  bottom: -1px;
   left: 0;
   right: 0;
   height: 2px;
@@ -327,74 +399,99 @@ body {
 }
 .meter-fill-warm::after { background: #fff8ec; box-shadow: 0 0 8px rgba(255, 248, 236, 0.6); }
 
-/* The manual thermometers: a native range input reskinned to match the
-   read-only fill exactly, rotated -90deg — the standard vertical-slider
-   trick, its direction found empirically (see commit notes) rather
-   than trusted from the transform math. Every rule here is qualified
-   under .meter-slider-wrap: the app's own global `input[type="range"]`
-   reskin (further down this file) has higher specificity than a bare
-   class selector and would otherwise win the cascade regardless of
-   source order, silently pinning these back to their unrotated size.
-   touch-action: none matters here specifically because the control is
-   rotated — without it, a real touch drag can get claimed by the
-   browser's own scroll/pan gesture recognition instead of the slider,
-   since a finger moving vertically over what the DOM still thinks of
-   as a horizontal control is exactly the ambiguous case that heuristic
-   gets wrong. */
-.meter-slider-wrap { position: relative; width: 22px; height: 92px; touch-action: none; }
+/* The manual thermometers: a native range input reskinned to sit right
+   inside the read-only tube, rotated -90deg — the standard
+   vertical-slider trick, its direction found empirically (see commit
+   notes) rather than trusted from the transform math. Every rule here
+   is qualified under .meter-slider-wrap: the app's own global
+   `input[type="range"]` reskin (further down this file) has higher
+   specificity than a bare class selector and would otherwise win the
+   cascade regardless of source order, silently pinning these back to
+   their unrotated size. touch-action: none matters here specifically
+   because the control is rotated — without it, a real touch drag can
+   get claimed by the browser's own scroll/pan gesture recognition
+   instead of the slider, since a finger moving vertically over what the
+   DOM still thinks of as a horizontal control is exactly the ambiguous
+   case that heuristic gets wrong.
+
+   inset: 0 rather than a repeated width/height: the wrap has to be the
+   tube's inner box exactly. Given its own 22 x 92 it started one pixel
+   right of and below the tube (the border-box the track reserves is a
+   pixel of border wider than the content-box a child lays out in), and
+   dragged the handle off the axis with it. */
+.meter-slider-wrap { position: absolute; inset: 0; touch-action: none; }
 .meter-slider-wrap .meter-slider {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 92px;
-  height: 22px;
+  /* Rotated, so these read swapped: the 90px is how far the handle runs
+     UP the tube, the 20px is how far it spans ACROSS it. Both are the
+     track's inner box (22 x 92 less its 1px border), which is what puts
+     the handle on the tube's centre line and keeps it inside the
+     rounded ends instead of being sliced by overflow: hidden. Change
+     .meter-track's width or height and these two follow. */
+  width: 90px;
+  height: 20px;
   margin: 0;
   background: transparent;
   cursor: pointer;
   touch-action: none;
   transform: translate(-50%, -50%) rotate(-90deg);
 }
-.meter-slider-wrap .meter-slider-bright::-webkit-slider-runnable-track,
-.meter-slider-wrap .meter-slider-bright::-moz-range-track {
-  height: 22px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #2a1a05 0%, #5b3a10 25%, #a3742c 50%, #f5b93b 78%, #fff3c4 100%);
+/* Deliberately no track of its own. The tube underneath already paints
+   the whole scale and .meter-fill dims everything above the reading —
+   a second opaque gradient here would cover that up, which is exactly
+   how a manual drag ended up moving a handle across a bar that never
+   changed. */
+.meter-slider-wrap .meter-slider::-webkit-slider-runnable-track {
+  height: 20px;
+  background: transparent;
 }
-.meter-slider-wrap .meter-slider-warm::-webkit-slider-runnable-track,
-.meter-slider-wrap .meter-slider-warm::-moz-range-track {
-  height: 22px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #4b4a52 0%, #6a6875 24%, #4f7fb8 45%, #8fc0e6 58%, #f5b93b 80%, #ff7a3d 100%);
+.meter-slider-wrap .meter-slider::-moz-range-track {
+  height: 20px;
+  background: transparent;
 }
-/* A knurled dial-knob thumb, not a flat disc: a ring of fine ridges
-   (repeating-conic-gradient) under a soft top highlight, the same warm
-   radial fill as before underneath, plus a thin index line through the
-   center — the pointer mark on a real focus or aperture ring. */
+/* An ordinary grab handle: a short bar across the tube with three grip
+   ridges, the width of the tube's inside so it reads as a marker at a
+   level rather than a knob you turn. The ridge gradient runs along the
+   handle's own x, which rotation turns into the across-the-tube lines
+   you actually see. Sized in the local, unrotated axes as ever: the
+   12px is its thickness up the tube, the 20px its span across.
+   box-sizing + a ring drawn with inset box-shadow instead of a real
+   border, so those two numbers stay the final ones — a border would
+   push it past the tube's inner width and back under the clip. */
 .meter-slider-wrap .meter-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 28px;
-  height: 28px;
-  margin-top: -3px;
-  border-radius: 50%;
-  border: 2px solid #1a0e02;
+  box-sizing: border-box;
+  width: 12px;
+  height: 20px;
+  /* Track and thumb are the same 20px across, so it is already centred. */
+  margin-top: 0;
+  border: none;
+  border-radius: 4px;
   background:
-    linear-gradient(90deg, transparent 46%, rgba(26, 14, 2, 0.85) 46% 54%, transparent 54%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 30%),
-    repeating-conic-gradient(from 0deg, rgba(0, 0, 0, 0.16) 0deg 4deg, rgba(255, 255, 255, 0.07) 4deg 8deg),
-    radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    linear-gradient(90deg,
+      transparent 0 3px, rgba(26, 14, 2, 0.38) 3px 4px,
+      transparent 4px 5.5px, rgba(26, 14, 2, 0.38) 5.5px 6.5px,
+      transparent 6.5px 8px, rgba(26, 14, 2, 0.38) 8px 9px,
+      transparent 9px),
+    linear-gradient(90deg, #d1912f 0%, #ffe7b6 42%, #fff9ee 58%, #f0b95c 100%);
+  box-shadow: inset 0 0 0 1px rgba(26, 14, 2, 0.7), 0 0 9px rgba(245, 158, 11, 0.55);
 }
 .meter-slider-wrap .meter-slider::-moz-range-thumb {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid #1a0e02;
+  box-sizing: border-box;
+  width: 12px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
   background:
-    linear-gradient(90deg, transparent 46%, rgba(26, 14, 2, 0.85) 46% 54%, transparent 54%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 30%),
-    repeating-conic-gradient(from 0deg, rgba(0, 0, 0, 0.16) 0deg 4deg, rgba(255, 255, 255, 0.07) 4deg 8deg),
-    radial-gradient(circle at 35% 30%, #fff 0%, var(--gold) 45%, var(--amber) 100%);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    linear-gradient(90deg,
+      transparent 0 3px, rgba(26, 14, 2, 0.38) 3px 4px,
+      transparent 4px 5.5px, rgba(26, 14, 2, 0.38) 5.5px 6.5px,
+      transparent 6.5px 8px, rgba(26, 14, 2, 0.38) 8px 9px,
+      transparent 9px),
+    linear-gradient(90deg, #d1912f 0%, #ffe7b6 42%, #fff9ee 58%, #f0b95c 100%);
+  box-shadow: inset 0 0 0 1px rgba(26, 14, 2, 0.7), 0 0 9px rgba(245, 158, 11, 0.55);
 }
 
 /* max-width caps how wide a long label (e.g. "mixed / artificial")
@@ -421,6 +518,7 @@ body {
   margin-top: 2px;
 }
 .msrc {
+  position: relative;
   width: 26px;
   height: 26px;
   flex: 0 0 auto;
@@ -433,6 +531,19 @@ body {
   -webkit-tap-highlight-color: rgba(245, 158, 11, 0.2);
 }
 .msrc:hover { border-color: var(--amber); }
+/* Left of the column, into the card: the bar is already against the
+   right edge of the window, so there is no room on the other side. */
+.msrc::after {
+  content: attr(data-tip);
+  top: 50%;
+  right: calc(100% + 8px);
+  transform: translateY(-50%) translateX(3px);
+}
+.msrc:hover::after,
+.msrc:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
 .msrc.active {
   border-color: var(--amber);
   background: linear-gradient(135deg, var(--gold) 0%, var(--amber) 100%);
