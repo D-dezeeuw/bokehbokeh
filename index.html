@@ -23,7 +23,12 @@
     <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
   </div>
 
-  <div class="layout">
+  <!-- layout-metered reserves the strip of page the isolated meter bar
+       stands in. Bound rather than always-on because the integrated
+       meter never renders a sidebar at all, and an unconditional
+       reservation leaves that whole default sitting off-centre behind a
+       dead 46px gutter. -->
+  <div class="layout" :class="{'layout-metered': isolatedMeter}">
   <main class="card" data-cloak data-ref="card">
     <header class="hero">
       <div class="hero-row">
@@ -79,7 +84,7 @@
       </div>
       <p class="tag" data-if="mode === 'day'">the right settings for your light, instantly.</p>
       <p class="tag" data-if="mode === 'night'">tonight's sky, and how to shoot it.</p>
-      <p class="tag" data-if="mode === 'eclipse'">the sun, half eaten — and what to bring.</p>
+      <p class="tag" data-if="mode === 'eclipse'">the solar eclipse, and what to bring.</p>
       <p class="tag" data-if="mode === 'settings'">your gear, your defaults.</p>
     </header>
 
@@ -179,14 +184,18 @@
 
     <!-- Time -->
     <section class="when" data-if="mode === 'day' && lightTab === 'auto'">
-      <div class="when-head">
-        <button type="button" class="now-btn" data-action="click" data-fn="setNow">↺ now</button>
-      </div>
       <div class="ctl time-ctl" data-ref="timeCtl">
         <input type="range" min="0" max="1425" step="15" data-model="timeMinutes.number" aria-label="Time of day">
         <div class="ctl-scale">
           <span data-if="sunTimes.rise">🌅 {{sunTimes.rise}}</span>
-          <span class="time-big">{{timeLabel}}</span>
+          <!-- Reset sits with the clock it resets, not in a header row
+               of its own diagonally opposite it, where it read as a
+               control for the whole section. -->
+          <span class="time-read">
+            <span class="time-big">{{timeLabel}}</span>
+            <button type="button" class="now-btn" data-action="click" data-fn="setNow"
+              aria-label="Reset the time to now">↺ Reset</button>
+          </span>
           <span data-if="sunTimes.set">🌇 {{sunTimes.set}}</span>
         </div>
       </div>
@@ -742,7 +751,7 @@
         <button type="button" class="preset" :class="{active: prefMeterMode === 'isolated'}"
           data-action="click" data-fn="setMeterMode" data-value="isolated">
           <span class="preset-name">🌡️ Isolated (new)</span>
-          <span class="preset-desc">one bar, every mode — brightness, warmth and source together</span>
+          <span class="preset-desc">one bar on Daylight and Night sky — brightness, warmth and source together</span>
         </button>
         <button type="button" class="preset" :class="{active: prefMeterMode === 'integrated'}"
           data-action="click" data-fn="setMeterMode" data-value="integrated">
